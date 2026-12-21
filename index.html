@@ -78,7 +78,7 @@
 <body>
 <section id="home">
   <button id="shutter"><span id="ring"></span><span class="label">Choose a video</span></button>
-  <button class="icon corner" id="home-gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.6" fill="#000"/><circle cx="15" cy="17" r="2.6" fill="#000"/></svg></button>
+  <button class="icon corner hidden" id="home-gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.6" fill="#000"/><circle cx="15" cy="17" r="2.6" fill="#000"/></svg></button>
   <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v" class="hidden">
 </section>
 
@@ -92,11 +92,11 @@
   <button class="icon" id="close" aria-label="New video"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <nav id="rail">
     <button class="icon" id="b-edit" aria-label="Remove a path"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button>
-    <button class="icon" id="b-undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
-    <button class="icon" id="b-num" aria-label="Show measurements"><svg viewBox="0 0 24 24"><path d="M3.5 16.5L16.5 3.5l4 4L7.5 20.5z"/><path d="M7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2"/></svg></button>
-    <button class="icon" id="b-gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.6" fill="#000"/><circle cx="15" cy="17" r="2.6" fill="#000"/></svg></button>
+    <button class="icon hidden" id="b-undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+    <button class="icon hidden" id="b-num" aria-label="Show measurements"><svg viewBox="0 0 24 24"><path d="M3.5 16.5L16.5 3.5l4 4L7.5 20.5z"/><path d="M7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2"/></svg></button>
+    <button class="icon hidden" id="b-gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.6" fill="#000"/><circle cx="15" cy="17" r="2.6" fill="#000"/></svg></button>
     <button class="icon" id="b-save" aria-label="Save video"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="prog hidden"></span></button>
-    <button class="icon" id="b-csv" aria-label="Save numbers"><svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4.5v15"/></svg></button>
+    <button class="icon hidden" id="b-csv" aria-label="Save numbers"><svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4.5v15"/></svg></button>
   </nav>
 </section>
 
@@ -949,7 +949,7 @@ function afterEdit() {
   buildStories(S);
   const nk = g ? S.vols.findIndex((v) => v.group === g) : -1;
   S.cur = nk >= 0 ? nk : Math.min(S.cur, S.stories.length - 1);
-  $("b-undo").disabled = !S.undo.length;
+  $("b-undo").classList.toggle("hidden", !S.undo.length);
   paint($("player").currentTime);
 }
 
@@ -1074,7 +1074,7 @@ async function run(file) {
     readPlan(S);
     STATE = S;
     buildStories(S);
-    $("b-undo").disabled = true;
+    $("b-undo").classList.add("hidden");
     home.classList.add("hidden");
     $("viewer").classList.remove("hidden");
     setupViewer(S);
