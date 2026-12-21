@@ -21,4 +21,4 @@ iPhone camera to Settings → Camera → Formats → Most Compatible.
 tripod or steady hand, and film at 60 fps or higher.
 
 Uses [mp4box.js](https://github.com/gpac/mp4box.js) (BSD-3-Clause) and
-[mp4-muxer](https://github.com/Vanilagy/mp4-muxer) (MIT); licenses are in `lib/`.
+[mp4-muxer](https://github.com/Vanilagy/mp4-muxer) (MIT); licenses are in the LICENSE-*.txt files.
