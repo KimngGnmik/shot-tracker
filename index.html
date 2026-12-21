@@ -685,7 +685,7 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     ctx.shadowBlur = 0;
   });
   const cur = v.tracks.map((t, n) => (t.has(i) ? [n, P(t.get(i))] : null)).filter(Boolean);
-  if (o.numbers) {
+  if (o.numbers !== false) {
     for (let j = 0; j + 1 < cur.length; j++) {
       const [n1, p1] = cur[j], [n2, p2] = cur[j + 1];
       ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
@@ -699,24 +699,31 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI);
     ctx.strokeStyle = PATH_COLORS[n % 8]; ctx.lineWidth = Math.max(2, 3.5 * U); ctx.stroke();
   }
-  if (!o.numbers) return;
-  // measurements panel (only when switched on)
-  const top = o.top || 0, x0 = (o.left || 0) + 16 * U;
-  const lines = [];
-  const gaps = v.launch.slice(1).map((x, j) => Math.round(((x - v.launch[j]) / fps) * 1000));
-  if (gaps.length) lines.push(["gaps  " + gaps.join(" · ") + " ms", "#fff"]);
-  if (S.plan) {
-    const vp = vsPlan(S, v);
-    lines.push(["plan  " + S.plan.slice(0, v.launch.length).join(" · "), "#ddd"]);
-    lines.push(["real  " + vp.map((q) => Math.round(q[0])).join(" · "), vp.some((q) => q[3] === false) ? "#ff6b6b" : "#5fd38d"]);
+  // header, the same as the hand-made videos
+  const L = (o.left || 0), R = (o.right || 0), T0 = (o.top || 0);
+  const hw = w - L - R;
+  const hh = (S.plan ? 158 : 128) * U;
+  ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(L, T0, hw, hh);
+  const gaps = v.launch.slice(1).map((x, j) => Math.round(((x - v.launch[j]) / fps) * 1000) + " ms").join(", ");
+  outlinedText(ctx, `Volley ${k + 1}` + (gaps ? `   launch gaps: ${gaps}` : ""), L + 20 * U, T0 + 44 * U, 30 * U);
+  const nb = v.tracks.length, colw = (hw - 40 * U) / Math.max(4, nb);
+  for (let n = 0; n < nb; n++) {
+    const x = L + 20 * U + n * colw;
+    ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fillRect(x, T0 + 66 * U, 26 * U, 26 * U);
+    const pb = v.peakBelow[n];
+    outlinedText(ctx, `Ball ${n + 1} ` + (v.offtop[n] ? "off-screen" : pb < 0.05 ? "top" : "-" + pb.toFixed(1)), x + 34 * U, T0 + 88 * U, 23 * U);
   }
-  lines.push(["peak  " + v.peakBelow.map((p, n) => (v.offtop[n] ? "↑" : p < 0.05 ? "▲" : "−" + p.toFixed(1))).join(" · "), "#fff"]);
-  const size = 24 * U, lh = size * 1.35;
-  ctx.fillStyle = "rgba(0,0,0,0.45)";
-  ctx.font = `600 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-  const bw = Math.max(...lines.map(([t]) => ctx.measureText(t).width)) + 24 * U;
-  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0 - 10 * U, top, bw, lines.length * lh + 14 * U, 12 * U) : ctx.rect(x0 - 10 * U, top, bw, lines.length * lh + 14 * U); ctx.fill();
-  lines.forEach(([t, c], j) => outlinedText(ctx, t, x0, top + (j + 1) * lh, size, c));
+  const legend = "white numbers = gap in ball-widths   -x = peak lower than highest ball";
+  if (S.plan) {
+    const vp = vsPlan(S, v), bad = vp.filter((q) => q[3] === false).length;
+    const line = "launch ms   planned " + S.plan.slice(0, v.launch.length).join(" / ") + "   actual " + vp.map((q) => Math.round(q[0])).join(" / ");
+    outlinedText(ctx, line, L + 20 * U, T0 + 119 * U, 21 * U);
+    ctx.font = `600 ${21 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    outlinedText(ctx, bad ? `   ${bad} off plan` : "   ON PLAN", L + 20 * U + ctx.measureText(line).width, T0 + 119 * U, 21 * U, bad ? "#ff6b6b" : "#5fd38d");
+    outlinedText(ctx, legend, L + 20 * U, T0 + 146 * U, 15 * U, "#ddd");
+  } else {
+    outlinedText(ctx, legend, L + 20 * U, T0 + 117 * U, 17 * U, "#ddd");
+  }
 }
 
 // ======================================================== plan / settings
@@ -827,11 +834,11 @@ function paint(t) {
   const i = idxAt(S.V, t);
   const st = S.stories[S.cur];
   // keep the measurement panel clear of the bars/dots/buttons on screen
-  const topCss = Math.max(0, 70 - box.top), leftCss = Math.max(0, 62 - box.left);
+  const topCss = Math.max(0, 92 - box.top), rightCss = Math.max(0, 64 - (window.innerWidth - box.left - box.w) );
   drawMarks(ctx, S, i, cv.width, cv.height, {
-    k: st && st.k >= 0 ? st.k : -1, full: S.editing, numbers: S.numbers,
-    top: topCss * box.dpr, left: leftCss * box.dpr,
-    U: Math.max(0.55, Math.min(1, box.w / 1100)) * box.dpr,      // keep lines and numbers readable on any screen
+    k: st && st.k >= 0 ? st.k : -1, full: S.editing,
+    top: topCss * box.dpr, right: rightCss * box.dpr,
+    U: Math.max(0.5, Math.min(1, box.w / 1300)) * box.dpr,
   });
   // story progress
   const bars = $("bars").children;
@@ -1023,7 +1030,7 @@ async function exportVideo(S, progress) {
   const kf = Math.round(outFps * 2);
   await decodeRange(V, 0, V.n - 1, async (p, f) => {
     drawFrame(ctx, f, V, w, h);
-    drawMarks(ctx, S, p, w, h, { numbers: S.numbers, top: 16 * (Math.max(w, h) / 1920) });
+    drawMarks(ctx, S, p, w, h);
     const vf = new VideoFrame(c, { timestamp: Math.round((k * 1e6) / outFps), duration: Math.round(1e6 / outFps) });
     enc.encode(vf, { keyFrame: k % kf === 0 });
     vf.close();
