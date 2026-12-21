@@ -36,7 +36,8 @@
   #viewer.editing #player { filter:brightness(.72); }
   #info { position:absolute; pointer-events:none; font-size:13px; line-height:1.35; color:#fff; font-variant-numeric:tabular-nums; }
   #info.over { background:rgba(0,0,0,.5); border-radius:10px; padding:6px 9px; }
-  #info .t { font-size:15px; font-weight:650; }
+  #info { font-size:17px; font-weight:700; }
+  #info.over { padding:4px 10px; }
   #info .t span { font-weight:500; opacity:.85; margin-left:8px; font-size:13px; }
   #info .b { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:3px; }
   #info .b span { display:inline-flex; align-items:center; gap:5px; }
@@ -44,6 +45,21 @@
   #info .p { margin-top:3px; opacity:.92; }
   #info .p b { font-weight:650; margin-left:4px; white-space:nowrap; }
   #info .p b.ok { color:#45e08a; } #info .p b.off { color:#ff6363; }
+  #panel { position:absolute; z-index:3; left:0; right:0; display:flex; justify-content:center; padding:0 10px; }
+  #panel.over > div { background:rgba(0,0,0,.6); border-radius:14px; padding:8px 8px 6px; }
+  #plan-row { display:grid; grid-template-columns:repeat(4, minmax(0, 84px)); gap:8px; font-variant-numeric:tabular-nums; }
+  .pc { display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; }
+  .pc .o { display:flex; align-items:center; gap:5px; font-size:14px; font-weight:650; }
+  .pc .o i { width:16px; height:16px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-style:normal; font-size:10px; font-weight:800; color:#000; }
+  .pc label { font-size:11px; opacity:.7; margin-top:2px; }
+  .pc input { width:100%; font:inherit; font-size:17px; color:#fff; text-align:center; background:#262626; border:1px solid #3a3a3a;
+    border-radius:10px; padding:8px 4px; user-select:text; -webkit-user-select:text; }
+  .pc input::-webkit-outer-spin-button, .pc input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+  .pc input { -moz-appearance:textfield; appearance:textfield; }
+  .pc input:focus { outline:2px solid #fff; border-color:transparent; }
+  .pc .a { font-size:12.5px; opacity:.85; }
+  .pc .v { font-size:13px; font-weight:650; min-height:18px; }
+  .pc .v.ok { color:#45e08a; } .pc .v.off { color:#ff6363; } .pc.na { opacity:.4; }
   #bars { position:absolute; left:8px; right:8px; top:calc(8px + env(safe-area-inset-top)); display:flex; gap:4px; pointer-events:none; }
   #bars div { flex:1; height:3px; border-radius:2px; background:rgba(255,255,255,.35); overflow:hidden; }
   #bars i { display:block; height:100%; width:0; background:#fff; }
@@ -73,8 +89,7 @@
   .sw { width:38px; height:38px; border-radius:50%; box-shadow:inset 0 0 0 2px rgba(0,0,0,.25); }
   .sw.sel { box-shadow:0 0 0 3px #161616, 0 0 0 5.5px #fff; }
   .pin { display:flex; align-items:center; gap:5px; }
-  #plan-row { flex-wrap:nowrap; }
-  @media (max-width:360px) { .pin input { width:52px; } #plan-row { gap:6px; } }
+
   .pin b { width:12px; height:12px; border-radius:50%; flex:none; }
   .pin input { width:60px; font:inherit; font-size:17px; font-variant-numeric:tabular-nums; color:#fff; text-align:center;
     background:#262626; border:0; border-radius:12px; padding:10px 6px; user-select:text; -webkit-user-select:text; }
@@ -99,7 +114,8 @@
   <div id="paused"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></div>
   <div id="info" class="hidden"></div>
   <div id="bars"></div>
-  <div id="dots"></div>
+  <div id="dots" class="hidden"></div>
+  <div id="panel"><div id="plan-row"></div></div>
   <button class="icon" id="close" aria-label="New video"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <nav id="rail">
     <button class="icon" id="b-edit" aria-label="Remove a path"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button>
@@ -115,7 +131,6 @@
   <div class="panel">
     <div class="grab"></div>
     <div class="row" id="swatches"></div>
-    <div class="row" id="plan-row"></div>
     <div class="row">
       <div class="pin"><svg viewBox="0 0 24 24"><path d="M12 4v8M8 8h8M8 18h8"/></svg><input id="tol" type="number" inputmode="numeric" min="0" step="5" value="25" aria-label="On-time window (ms)"></div>
     </div>
@@ -703,40 +718,41 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
       ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
       ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(1.5, 2.5 * U); ctx.stroke();
       const q1 = v.tracks[n1].get(i), q2 = v.tracks[n2].get(i);
-      outlinedText(ctx, (hyp(q1[0] - q2[0], q1[1] - q2[1]) / v.diam).toFixed(1), (p1[0] + p2[0]) / 2 + 12 * U, (p1[1] + p2[1]) / 2 + 8 * U, 26 * U);
+      outlinedText(ctx, (hyp(q1[0] - q2[0], q1[1] - q2[1]) / v.diam).toFixed(1) + " balls", (p1[0] + p2[0]) / 2 + 12 * U, (p1[1] + p2[1]) / 2 + 8 * U, 26 * U);
     }
   }
   const r = Math.max(8, v.diam * s * 0.8);
   for (const [n, p] of cur) {
     ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI);
     ctx.strokeStyle = PATH_COLORS[n % 8]; ctx.lineWidth = Math.max(2, 3.5 * U); ctx.stroke();
+    // order badge
+    const br = 13 * U, bx = p[0] - r * 0.75 - br * 0.6, by = p[1] - r * 0.75 - br * 0.6;
+    ctx.beginPath(); ctx.arc(bx, by, br, 0, 2 * Math.PI); ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fill();
+    ctx.lineWidth = Math.max(1, 1.5 * U); ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.stroke();
+    ctx.font = `800 ${16 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.fillStyle = "#000"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(n + 1), bx, by + 0.5 * U);
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
   if (o.header === false) return;
-  // header, the same as the hand-made videos
-  const L = (o.left || 0), R = (o.right || 0), T0 = (o.top || 0);
-  const hw = w - L - R;
-  const hh = (S.plan ? 158 : 128) * U;
-  ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(L, T0, hw, hh);
-  const gaps = v.launch.slice(1).map((x, j) => Math.round(((x - v.launch[j]) / fps) * 1000) + " ms").join(", ");
-  outlinedText(ctx, `Volley ${k + 1}` + (gaps ? `   launch gaps: ${gaps}` : ""), L + 20 * U, T0 + 44 * U, 30 * U);
-  const nb = v.tracks.length, colw = (hw - 40 * U) / Math.max(4, nb);
-  for (let n = 0; n < nb; n++) {
-    const x = L + 20 * U + n * colw;
-    ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fillRect(x, T0 + 66 * U, 26 * U, 26 * U);
-    const pb = v.peakBelow[n];
-    outlinedText(ctx, `Ball ${n + 1} ` + (v.offtop[n] ? "off-screen" : pb < 0.05 ? "top" : "-" + pb.toFixed(1)), x + 34 * U, T0 + 88 * U, 23 * U);
-  }
-  const legend = "white numbers = gap in ball-widths   -x = peak lower than highest ball";
-  if (S.plan) {
-    const vp = vsPlan(S, v), bad = vp.filter((q) => q[3] === false).length;
-    const line = "launch ms   planned " + S.plan.slice(0, v.launch.length).join(" / ") + "   actual " + vp.map((q) => Math.round(q[0])).join(" / ");
-    outlinedText(ctx, line, L + 20 * U, T0 + 119 * U, 21 * U);
-    ctx.font = `600 ${21 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-    outlinedText(ctx, bad ? `   ${bad} off plan` : "   ON PLAN", L + 20 * U + ctx.measureText(line).width, T0 + 119 * U, 21 * U, bad ? "#ff6b6b" : "#5fd38d");
-    outlinedText(ctx, legend, L + 20 * U, T0 + 146 * U, 15 * U, "#ddd");
-  } else {
-    outlinedText(ctx, legend, L + 20 * U, T0 + 117 * U, 17 * U, "#ddd");
-  }
+  // header for the saved video: attempt number, then each ball's launch vs plan
+  const L = (o.left || 0), T0 = (o.top || 0);
+  const vp = vsPlan(S, v);
+  const ORD = ["1st", "2nd", "3rd", "4th", "5th", "6th"];
+  const hh = 104 * U;
+  ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(L, T0, w - L, hh);
+  outlinedText(ctx, `Attempt ${k + 1}`, L + 20 * U, T0 + 42 * U, 32 * U);
+  const colw = (w - L - 40 * U) / Math.max(4, v.tracks.length);
+  vp.forEach((q, n) => {
+    const x = L + 20 * U + n * colw, y = T0 + 84 * U;
+    ctx.beginPath(); ctx.arc(x + 11 * U, y - 8 * U, 11 * U, 0, 2 * Math.PI); ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fill();
+    ctx.font = `800 ${13 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; ctx.fillStyle = "#000"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(n + 1), x + 11 * U, y - 7.5 * U); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+    let t = `${ORD[n]} ${Math.round(q[0])} ms`, verdict = "", col = "#fff";
+    if (q[1] != null && n > 0) { const d = Math.round(q[2]); verdict = q[3] ? "on time" : `${Math.abs(d)} ms ${d < 0 ? "early" : "late"}`; col = q[3] ? "#5fd38d" : "#ff6b6b"; }
+    outlinedText(ctx, t, x + 28 * U, y, 22 * U);
+    if (verdict) { ctx.font = `600 ${22 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; outlinedText(ctx, "  " + verdict, x + 28 * U + ctx.measureText(t).width, y, 22 * U, col); }
+  });
 }
 
 // ======================================================== plan / settings
@@ -748,7 +764,9 @@ function loadPrefs() {
   const plan = p && Array.isArray(p.plan) ? p.plan : [0, 125, 200, 300];
   const tol = p && p.tol != null ? p.tol : 25;
   ballColor = (p && COLORS[p.color]) ? p.color : "yellow";
-  $("plan-row").innerHTML = [0, 1, 2, 3].map((j) => `<div class="pin"><b style="background:${PATH_COLORS[j]}"></b><input type="number" inputmode="numeric" step="5" min="0" data-j="${j}" value="${plan[j] ?? ""}" aria-label="Ball ${j + 1} planned launch (ms)"></div>`).join("");
+  $("plan-row").innerHTML = [0, 1, 2, 3].map((j) => `<div class="pc" data-j="${j}"><div class="o"><i style="background:${PATH_COLORS[j]}">${j + 1}</i>${["1st", "2nd", "3rd", "4th"][j]}</div>
+    <label for="plan${j}">planned ms</label><input id="plan${j}" type="number" inputmode="numeric" step="5" min="0" data-j="${j}" value="${plan[j] ?? ""}">
+    <div class="a"></div><div class="v"></div></div>`).join("");
   $("tol").value = tol;
   const SW = { yellow: "#ffd400", green: "#2fd05a", purple: "#9b5cff", orange: "#ff8a1f", red: "#ff3b3b", blue: "#2f8bff" };
   $("swatches").innerHTML = Object.keys(COLORS).map((c) => `<button class="sw${c === ballColor ? " sel" : ""}" data-c="${c}" style="background:${SW[c]}" aria-label="${c} balls"></button>`).join("");
@@ -782,6 +800,7 @@ function vsPlan(S, v) {
 }
 function openSheet() { $("sheet").classList.remove("hidden"); if (STATE) { STATE.wasPlaying = !$("player").paused; $("player").pause(); } }
 function closeSheet() { $("sheet").classList.add("hidden"); if (STATE && STATE.wasPlaying && !STATE.editing) $("player").play(); }
+["pointerdown", "pointerup", "click"].forEach((t) => $("panel").addEventListener(t, (e) => e.stopPropagation()));
 $("sheet").addEventListener("pointerdown", (e) => { if (e.target === $("sheet")) closeSheet(); });
 $("b-gear").onclick = openSheet;
 $("home-gear").onclick = openSheet;
@@ -872,32 +891,35 @@ function paint(t) {
 
 // Volley details as sharp page text: above the video when there is room, else a slim bar over its top.
 function showInfo(S, st, box) {
-  const el = $("info");
+  const el = $("info"), panel = $("panel");
   const v = st && st.k >= 0 ? S.vols[st.k] : null;
-  if (!v) { el.classList.add("hidden"); return; }
-  const fps = S.V.fps;
-  const key = st.k + "|" + v.tracks.length + "|" + (S.plan || []).join(",") + "|" + S.tol;
-  if (el.dataset.key !== key) {
-    el.dataset.key = key;
-    const gaps = v.launch.slice(1).map((x, j) => Math.round(((x - v.launch[j]) / fps) * 1000));
-    let h = `<div class="t">Volley ${st.k + 1}${gaps.length ? `<span>launch gaps ${gaps.join(" · ")} ms</span>` : ""}</div>`;
-    h += `<div class="b">` + v.tracks.map((_, n) => {
-      const pb = v.peakBelow[n];
-      return `<span><i style="background:${PATH_COLORS[n % 8]}"></i>${v.offtop[n] ? "off-screen" : pb < 0.05 ? "top" : "−" + pb.toFixed(1)}</span>`;
-    }).join("") + `</div>`;
-    if (S.plan) {
-      const vp = vsPlan(S, v), bad = vp.filter((q) => q[3] === false).length;
-      h += `<div class="p">plan ${S.plan.slice(0, v.launch.length).join(" / ")} · actual ${vp.map((q) => Math.round(q[0])).join(" / ")} ms <b class="${bad ? "off" : "ok"}">${bad ? bad + " off plan" : "on plan"}</b></div>`;
-    }
-    el.innerHTML = h;
-  }
+  if (!v) { el.classList.add("hidden"); panel.classList.add("hidden"); return; }
+  el.textContent = `Attempt ${st.k + 1}`;
   el.classList.remove("hidden");
-  const H = el.offsetHeight, topClear = 96;              // keep clear of the bars, dots and buttons
-  const above = box.top - H - 10 >= topClear;
+  // top: above the video if there is room, otherwise on it
+  const topClear = box.left < 60 ? 40 : 64, H = el.offsetHeight;
+  const above = box.top - H - 8 >= topClear;
   el.classList.toggle("over", !above);
-  el.style.left = (above ? 14 : box.left + 8) + "px";
-  el.style.right = (above ? 14 : Math.max(8, window.innerWidth - box.left - box.w + 8 + (box.top < 96 ? 56 : 0))) + "px";
-  el.style.top = (above ? box.top - H - 10 : Math.max(box.top + 8, topClear)) + "px";
+  el.style.left = (above ? 16 : box.left + (box.top < 100 && box.left < 60 ? 62 : 10)) + "px";
+  el.style.right = "auto";
+  el.style.top = (above ? box.top - H - 8 : Math.max(box.top + 8, topClear)) + "px";
+  // bottom: planned vs actual for each ball
+  panel.classList.remove("hidden");
+  const vp = vsPlan(S, v);
+  panel.querySelectorAll(".pc").forEach((c) => {
+    const j = +c.dataset.j, q = vp[j];
+    c.classList.toggle("na", !q);
+    c.querySelector(".a").textContent = q ? `actual ${Math.round(q[0])}` : "no ball";
+    const vEl = c.querySelector(".v");
+    if (!q || q[1] == null) { vEl.textContent = ""; vEl.className = "v"; return; }
+    const d = Math.round(q[2]);
+    vEl.textContent = q[3] ? "on time" : `${Math.abs(d)} ms ${d < 0 ? "early" : "late"}`;
+    vEl.className = "v " + (q[3] ? "ok" : "off");
+  });
+  const PH = panel.offsetHeight, below = window.innerHeight - (box.top + box.h);
+  const fits = below >= PH + 16;
+  panel.classList.toggle("over", !fits);
+  panel.style.top = (fits ? box.top + box.h + Math.min(24, (below - PH) / 2) : box.top + box.h - PH - 8) + "px";
 }
 
 function refresh() {
@@ -1031,7 +1053,7 @@ $("close").onclick = () => {
   p.pause(); p.removeAttribute("src"); p.load();
   if (STATE && STATE.url) URL.revokeObjectURL(STATE.url);
   STATE = null;
-  $("viewer").classList.add("hidden"); $("viewer").classList.remove("editing");
+  $("viewer").classList.add("hidden"); $("viewer").classList.remove("editing"); $("panel").classList.add("hidden");
   $("b-edit").classList.remove("on");
   $("home").classList.remove("hidden");
   setRing(0);
