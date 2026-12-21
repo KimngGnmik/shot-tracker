@@ -34,6 +34,16 @@
   #tap { position:absolute; inset:0; }
   #viewer.editing #tap { cursor:crosshair; }
   #viewer.editing #player { filter:brightness(.72); }
+  #info { position:absolute; pointer-events:none; font-size:13px; line-height:1.35; color:#fff; font-variant-numeric:tabular-nums; }
+  #info.over { background:rgba(0,0,0,.5); border-radius:10px; padding:6px 9px; }
+  #info .t { font-size:15px; font-weight:650; }
+  #info .t span { font-weight:500; opacity:.85; margin-left:8px; font-size:13px; }
+  #info .b { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:3px; }
+  #info .b span { display:inline-flex; align-items:center; gap:5px; }
+  #info .b i { width:10px; height:10px; border-radius:2px; display:inline-block; }
+  #info .p { margin-top:3px; opacity:.92; }
+  #info .p b { font-weight:650; margin-left:4px; white-space:nowrap; }
+  #info .p b.ok { color:#45e08a; } #info .p b.off { color:#ff6363; }
   #bars { position:absolute; left:8px; right:8px; top:calc(8px + env(safe-area-inset-top)); display:flex; gap:4px; pointer-events:none; }
   #bars div { flex:1; height:3px; border-radius:2px; background:rgba(255,255,255,.35); overflow:hidden; }
   #bars i { display:block; height:100%; width:0; background:#fff; }
@@ -87,6 +97,7 @@
   <canvas id="overlay"></canvas>
   <div id="tap"></div>
   <div id="paused"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></div>
+  <div id="info" class="hidden"></div>
   <div id="bars"></div>
   <div id="dots"></div>
   <button class="icon" id="close" aria-label="New video"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -646,11 +657,12 @@ function recompute(S) {
 
 
 // ======================================================== marks on the video
+let o_thin = false;
 function outlinedText(ctx, s, x, y, size, color = "#fff") {
   ctx.font = `600 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
   ctx.lineJoin = "round";
-  ctx.lineWidth = Math.max(3, size / 4);
-  ctx.strokeStyle = "rgba(0,0,0,0.9)";
+  ctx.lineWidth = Math.max(2, size / (o_thin ? 7 : 4));
+  ctx.strokeStyle = "rgba(0,0,0,0.85)";
   ctx.strokeText(s, x, y);
   ctx.fillStyle = color;
   ctx.fillText(s, x, y);
@@ -680,7 +692,7 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     fr.forEach((f, j) => { const [x, y] = P(t.get(f)); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
     ctx.strokeStyle = PATH_COLORS[n % 8];
     ctx.lineWidth = Math.max(2.5, 5 * U) * (o.full ? 1.4 : 1);
-    ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 4 * U;
+    ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = o.header === false ? 0 : 4 * U;
     ctx.stroke();
     ctx.shadowBlur = 0;
   });
@@ -699,6 +711,7 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI);
     ctx.strokeStyle = PATH_COLORS[n % 8]; ctx.lineWidth = Math.max(2, 3.5 * U); ctx.stroke();
   }
+  if (o.header === false) return;
   // header, the same as the hand-made videos
   const L = (o.left || 0), R = (o.right || 0), T0 = (o.top || 0);
   const hw = w - L - R;
@@ -834,12 +847,13 @@ function paint(t) {
   const i = idxAt(S.V, t);
   const st = S.stories[S.cur];
   // keep the measurement panel clear of the bars/dots/buttons on screen
-  const topCss = Math.max(0, 92 - box.top), rightCss = Math.max(0, 64 - (window.innerWidth - box.left - box.w) );
+  o_thin = true;
   drawMarks(ctx, S, i, cv.width, cv.height, {
-    k: st && st.k >= 0 ? st.k : -1, full: S.editing,
-    top: topCss * box.dpr, right: rightCss * box.dpr,
-    U: Math.max(0.5, Math.min(1, box.w / 1300)) * box.dpr,
+    k: st && st.k >= 0 ? st.k : -1, full: S.editing, header: false,
+    U: 0.5 * box.dpr,                     // fixed on-screen size: about 13 px numbers
   });
+  o_thin = false;
+  showInfo(S, st, box);
   // story progress
   const bars = $("bars").children;
   for (let j = 0; j < bars.length; j++) {
@@ -854,6 +868,36 @@ function paint(t) {
     html = v.tracks.map((_, j) => `<b class="${vp && j > 0 && vp[j][3] != null ? (vp[j][3] ? "ok" : "off") : ""}" style="background:${PATH_COLORS[j % 8]}"></b>`).join("");
   }
   if ($("dots").innerHTML !== html) $("dots").innerHTML = html;
+}
+
+// Volley details as sharp page text: above the video when there is room, else a slim bar over its top.
+function showInfo(S, st, box) {
+  const el = $("info");
+  const v = st && st.k >= 0 ? S.vols[st.k] : null;
+  if (!v) { el.classList.add("hidden"); return; }
+  const fps = S.V.fps;
+  const key = st.k + "|" + v.tracks.length + "|" + (S.plan || []).join(",") + "|" + S.tol;
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    const gaps = v.launch.slice(1).map((x, j) => Math.round(((x - v.launch[j]) / fps) * 1000));
+    let h = `<div class="t">Volley ${st.k + 1}${gaps.length ? `<span>launch gaps ${gaps.join(" · ")} ms</span>` : ""}</div>`;
+    h += `<div class="b">` + v.tracks.map((_, n) => {
+      const pb = v.peakBelow[n];
+      return `<span><i style="background:${PATH_COLORS[n % 8]}"></i>${v.offtop[n] ? "off-screen" : pb < 0.05 ? "top" : "−" + pb.toFixed(1)}</span>`;
+    }).join("") + `</div>`;
+    if (S.plan) {
+      const vp = vsPlan(S, v), bad = vp.filter((q) => q[3] === false).length;
+      h += `<div class="p">plan ${S.plan.slice(0, v.launch.length).join(" / ")} · actual ${vp.map((q) => Math.round(q[0])).join(" / ")} ms <b class="${bad ? "off" : "ok"}">${bad ? bad + " off plan" : "on plan"}</b></div>`;
+    }
+    el.innerHTML = h;
+  }
+  el.classList.remove("hidden");
+  const H = el.offsetHeight, topClear = 96;              // keep clear of the bars, dots and buttons
+  const above = box.top - H - 10 >= topClear;
+  el.classList.toggle("over", !above);
+  el.style.left = (above ? 14 : box.left + 8) + "px";
+  el.style.right = (above ? 14 : Math.max(8, window.innerWidth - box.left - box.w + 8 + (box.top < 96 ? 56 : 0))) + "px";
+  el.style.top = (above ? box.top - H - 10 : Math.max(box.top + 8, topClear)) + "px";
 }
 
 function refresh() {
