@@ -18,14 +18,13 @@
 
   /* ---------- home ---------- */
   #home { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
-  #home.drag #shutter .core { transform:scale(.86); }
-  #shutter { position:relative; width:96px; height:96px; border-radius:50%; }
-  #shutter svg { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); }
-  #shutter .core { position:absolute; inset:13px; border-radius:50%; background:rgba(255,255,255,.14); transition:transform .15s, background .15s; }
-  #shutter:active .core { transform:scale(.9); }
-  #shutter.busy .core { background:rgba(255,255,255,.06); animation:pulse 1.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { transform:scale(.88); } }
-  #ring { transition:stroke-dashoffset .25s; }
+  #shutter { position:relative; overflow:hidden; min-width:220px; padding:16px 30px; border-radius:999px;
+    background:#fff; color:#000; font-size:18px; font-weight:600; letter-spacing:.01em; transition:transform .12s; }
+  #shutter:active { transform:scale(.97); }
+  #home.drag #shutter { transform:scale(1.05); }
+  #ring { position:absolute; left:0; top:0; bottom:0; width:0; background:#ffd400; transition:width .25s; }
+  #shutter .label { position:relative; }
+  #shutter.busy { cursor:default; }
   #home .corner { position:absolute; top:calc(14px + env(safe-area-inset-top)); right:14px; }
 
   /* ---------- viewer ---------- */
@@ -78,11 +77,7 @@
 </head>
 <body>
 <section id="home">
-  <button id="shutter" aria-label="Choose a video">
-    <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="none" stroke="#fff" stroke-width="7"/>
-      <circle id="ring" cx="50" cy="50" r="45" fill="none" stroke="#ffd400" stroke-width="7" stroke-linecap="round" stroke-dasharray="282.7" stroke-dashoffset="282.7"/></svg>
-    <span class="core"></span>
-  </button>
+  <button id="shutter"><span id="ring"></span><span class="label">Choose a video</span></button>
   <button class="icon corner" id="home-gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.6" fill="#000"/><circle cx="15" cy="17" r="2.6" fill="#000"/></svg></button>
   <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v" class="hidden">
 </section>
@@ -780,8 +775,7 @@ function toast(msg) {
   toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 7000);
 }
 function setRing(f) {
-  const c = 282.7;
-  $("ring").style.strokeDashoffset = (c * (1 - Math.max(0, Math.min(1, f)))).toFixed(1);
+  $("ring").style.width = (Math.max(0, Math.min(1, f)) * 100).toFixed(1) + "%";
 }
 function download(blob, name) {
   const a = document.createElement("a");
