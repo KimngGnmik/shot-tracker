@@ -65,6 +65,8 @@
   .pc input:focus { outline:2px solid #fff; border-color:transparent; }
   .pc .a { font-size:12.5px; opacity:.85; }
   .pc .v { font-size:13px; font-weight:650; min-height:18px; }
+  .pc .h { font-size:12.5px; opacity:.85; }
+  .pc .h.low { color:#ffb84d; opacity:1; }
   .pc .v.ok { color:#45e08a; } .pc .v.off { color:#ff6363; } .pc.na { opacity:.4; }
   #bars { position:absolute; left:8px; right:8px; top:calc(8px + env(safe-area-inset-top)); display:flex; gap:4px; pointer-events:none; }
   #bars div { flex:1; height:3px; border-radius:2px; background:rgba(255,255,255,.35); overflow:hidden; }
@@ -121,7 +123,7 @@
   <div id="info" class="hidden"></div>
   <div id="bars"></div>
   <div id="dots" class="hidden"></div>
-  <div id="panel"><div class="in"><div id="gaprow"></div><div id="plan-row"></div></div></div>
+  <div id="panel"><div class="in"><div id="plan-row"></div></div></div>
   <button class="icon" id="close" aria-label="New video"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <nav id="rail">
     <button class="icon" id="b-edit" aria-label="Remove a path"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button>
@@ -663,7 +665,11 @@ function derive(g, raw, ph) {
       const c = [...x.keys()].filter((f) => y.has(f));
       spacing.push(c.length ? median(c.map((f) => hyp(x.get(f)[0] - y.get(f)[0], x.get(f)[1] - y.get(f)[1]))) / diam : null);
     }
-    return { group: g, raw, tracks: tr, T: g.T, a: g.a, b: g.b, diam, launch: L, peak: pk, offtop: pk.map((p) => p < 0.02 * ph),
+    // arc height: how far each ball rose from launch to its peak, as % of the highest-rising ball
+    const rise = tr.map((t, n) => { const f = [...t.keys()].sort((x, y) => x - y); return t.get(f[0])[1] - pk[n]; });
+    const topRise = Math.max(...rise.filter((r, n) => !(pk[n] < 0.02 * ph)));
+    const arc = rise.map((r, n) => (pk[n] < 0.02 * ph || !(topRise > 0) ? null : Math.round((100 * r) / topRise)));
+    return { group: g, raw, arc, tracks: tr, T: g.T, a: g.a, b: g.b, diam, launch: L, peak: pk, offtop: pk.map((p) => p < 0.02 * ph),
              peakBelow: pk.map((p) => (p - top) / diam), spacing, start: Math.min(...L), end: Math.max(...tr.map(tmax)) };
   }
 }
@@ -741,30 +747,6 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
   if (o.header === false) return;
-  // ruler strip along the bottom of the saved video: distance between neighbouring balls right now
-  {
-    const sh = 62 * U, y0 = h - sh, nb = v.tracks.length, cw = w / Math.max(4, nb);
-    ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(0, y0, w, sh);
-    const cy = y0 + sh / 2;
-    for (let n = 0; n + 1 < nb; n++) {
-      const xa = (n + 0.5) * cw, xb = (n + 1.5) * cw, p = v.tracks[n].get(i), q = v.tracks[n + 1].get(i);
-      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5 * U;
-      ctx.beginPath(); ctx.moveTo(xa + 16 * U, cy); ctx.lineTo(xb - 16 * U, cy);
-      ctx.moveTo(xa + 16 * U, cy - 10 * U); ctx.lineTo(xa + 16 * U, cy + 10 * U); ctx.moveTo(xb - 16 * U, cy - 10 * U); ctx.lineTo(xb - 16 * U, cy + 10 * U); ctx.stroke();
-      const t = p && q ? (hyp(p[0] - q[0], p[1] - q[1]) / v.diam).toFixed(1) + " balls" : "–";
-      ctx.font = `650 ${22 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-      const tw = ctx.measureText(t).width;
-      ctx.fillStyle = "#000"; ctx.fillRect((xa + xb) / 2 - tw / 2 - 8 * U, cy - 14 * U, tw + 16 * U, 28 * U);
-      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, (xa + xb) / 2, cy + 1 * U);
-      ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
-    }
-    for (let n = 0; n < nb; n++) {
-      const x = (n + 0.5) * cw;
-      ctx.beginPath(); ctx.arc(x, cy, 13 * U, 0, 2 * Math.PI); ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fill();
-      ctx.font = `800 ${15 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; ctx.fillStyle = "#000"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(String(n + 1), x, cy + 0.5 * U); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
-    }
-  }
   // header for the saved video: attempt number, then each ball's launch vs plan
   const L = (o.left || 0), T0 = (o.top || 0);
   const vp = vsPlan(S, v);
@@ -778,7 +760,7 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     ctx.beginPath(); ctx.arc(x + 11 * U, y - 8 * U, 11 * U, 0, 2 * Math.PI); ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fill();
     ctx.font = `800 ${13 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; ctx.fillStyle = "#000"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(String(n + 1), x + 11 * U, y - 7.5 * U); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
-    let t = `${ORD[n]} ${Math.round(q[0])} ms`, verdict = "", col = "#fff";
+    let t = `${ORD[n]} ${Math.round(q[0])} ms` + (v.arc[n] != null ? ` · arc ${v.arc[n]}%` : ""), verdict = "", col = "#fff";
     if (q[1] != null && n > 0) { const d = Math.round(q[2]); verdict = q[3] ? "on time" : `${Math.abs(d)} ms ${d < 0 ? "early" : "late"}`; col = q[3] ? "#5fd38d" : "#ff6b6b"; }
     outlinedText(ctx, t, x + 28 * U, y, 22 * U);
     if (verdict) { ctx.font = `600 ${22 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; outlinedText(ctx, "  " + verdict, x + 28 * U + ctx.measureText(t).width, y, 22 * U, col); }
@@ -796,7 +778,7 @@ function loadPrefs() {
   ballColor = (p && COLORS[p.color]) ? p.color : "yellow";
   $("plan-row").innerHTML = [0, 1, 2, 3].map((j) => `<div class="pc" data-j="${j}"><div class="o"><i style="background:${PATH_COLORS[j]}">${j + 1}</i>${["1st", "2nd", "3rd", "4th"][j]}</div>
     <label for="plan${j}">planned ms</label><input id="plan${j}" type="number" inputmode="numeric" step="5" min="0" data-j="${j}" value="${plan[j] ?? ""}">
-    <div class="a"></div><div class="v"></div></div>`).join("");
+    <div class="a"></div><div class="v"></div><div class="h"></div></div>`).join("");
   $("tol").value = tol;
   const SW = { yellow: "#ffd400", green: "#2fd05a", purple: "#9b5cff", orange: "#ff8a1f", red: "#ff3b3b", blue: "#2f8bff" };
   $("swatches").innerHTML = Object.keys(COLORS).map((c) => `<button class="sw${c === ballColor ? " sel" : ""}" data-c="${c}" style="background:${SW[c]}" aria-label="${c} balls"></button>`).join("");
@@ -940,23 +922,14 @@ function showInfo(S, st, box, i) {
     const j = +c.dataset.j, q = vp[j];
     c.classList.toggle("na", !q);
     c.querySelector(".a").textContent = q ? `actual ${Math.round(q[0])}` : "no ball";
+    const arc = q ? v.arc[j] : null, hEl = c.querySelector(".h");
+    hEl.textContent = q ? (arc == null ? "arc off-screen" : `arc ${arc}%`) : "";
+    hEl.className = "h" + (arc != null && arc < 90 ? " low" : "");
     const vEl = c.querySelector(".v");
     if (!q || q[1] == null || c.querySelector("input").value === "") { vEl.textContent = ""; vEl.className = "v"; return; }
     const d = Math.round(q[2]);
     vEl.textContent = q[3] ? "on time" : `${Math.abs(d)} ms ${d < 0 ? "early" : "late"}`;
     vEl.className = "v " + (q[3] ? "ok" : "off");
-  });
-  // ruler between the balls: distance in ball-widths right now
-  const gr = $("gaprow"), cols = [...panel.querySelectorAll(".pc")];
-  const nseg = Math.min(v.tracks.length, 4) - 1;
-  if (gr.children.length !== nseg) gr.innerHTML = Array.from({ length: Math.max(0, nseg) }, () => '<div class="seg"><span></span></div>').join("");
-  const base = gr.getBoundingClientRect().left;
-  [...gr.children].forEach((seg, j) => {
-    const a = cols[j].getBoundingClientRect(), b = cols[j + 1].getBoundingClientRect();
-    const x0 = a.left + a.width / 2 - base, x1 = b.left + b.width / 2 - base;
-    seg.style.left = x0 + "px"; seg.style.width = (x1 - x0) + "px";
-    const p = v.tracks[j].get(i), q = v.tracks[j + 1].get(i);
-    seg.firstChild.textContent = p && q ? (hyp(p[0] - q[0], p[1] - q[1]) / v.diam).toFixed(1) + " balls" : "–";
   });
   const PH = panel.offsetHeight, below = window.innerHeight - (box.top + box.h);
   const fits = below >= PH + 16;
