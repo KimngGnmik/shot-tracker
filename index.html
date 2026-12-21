@@ -67,6 +67,7 @@
   .pc .v { font-size:13px; font-weight:650; min-height:18px; }
   .pc .h { font-size:12.5px; opacity:.85; }
   .pc .h.low { color:#ffb84d; opacity:1; }
+  .pc .m { font-size:13px; font-weight:700; color:#ff6363; min-height:0; }
   .pc .v.ok { color:#45e08a; } .pc .v.off { color:#ff6363; } .pc.na { opacity:.4; }
   #bars { position:absolute; left:8px; right:8px; top:calc(8px + env(safe-area-inset-top)); display:flex; gap:4px; pointer-events:none; }
   #bars div { flex:1; height:3px; border-radius:2px; background:rgba(255,255,255,.35); overflow:hidden; }
@@ -557,8 +558,19 @@ function trackWith(D, a, b, fps, pw, ph, ballArea) {
     let P = fr.map((f) => t.get(f));
     const dirx = Math.sign(P[P.length - 1][0] - P[0][0]) || 1;
     const g = Math.max(2, Math.round(fps / 20));
+    let bounced = false;
     for (let q = 0; q < fr.length - g; q++) {
-      if ((P[q + g][0] - P[q][0]) * dirx < -0.012 * pw) { fr = fr.slice(0, q + 1); P = P.slice(0, q + 1); break; }
+      if ((P[q + g][0] - P[q][0]) * dirx < -0.012 * pw) {
+        // it turned back. If it then drops well down (bounced off the goal and fell out), keep that part
+        // up to where it first lands; otherwise it is rattling inside the goal, so stop the path here.
+        let maxY = P[q][1], jm = q;
+        for (let j = q; j < P.length; j++) {
+          if (P[j][1] > maxY) { maxY = P[j][1]; jm = j; } else if (P[j][1] < maxY - 0.01 * ph) break;
+        }
+        if (maxY - P[q][1] > 0.15 * ph) { fr = fr.slice(0, jm + 1); P = P.slice(0, jm + 1); bounced = true; }
+        else { fr = fr.slice(0, q + 1); P = P.slice(0, q + 1); }
+        break;
+      }
     }
     if (fr.length < minLen) continue;
     const yMin = Math.min(...P.map((q) => q[1]));
@@ -566,7 +578,9 @@ function trackWith(D, a, b, fps, pw, ph, ballArea) {
     const rise = P[0][1] - yMin, side = Math.abs(P[P.length - 1][0] - P[0][0]);
     if (rise < 0.12 * ph || side < 0.06 * pw) continue;
     if (k0 === 0 || P[0][1] - P[Math.min(P.length - 1, 3)][1] <= 0) continue;
-    out.push(new Map(fr.map((f) => [f, t.get(f)])));
+    const kept = new Map(fr.map((f) => [f, t.get(f)]));
+    kept.bounced = bounced;
+    out.push(kept);
   }
   return dedupe(out.sort((x, y) => tmin(x) - tmin(y)));
 }
@@ -669,7 +683,13 @@ function derive(g, raw, ph) {
     const rise = tr.map((t, n) => { const f = [...t.keys()].sort((x, y) => x - y); return t.get(f[0])[1] - pk[n]; });
     const topRise = Math.max(...rise.filter((r, n) => !(pk[n] < 0.02 * ph)));
     const arc = rise.map((r, n) => (pk[n] < 0.02 * ph || !(topRise > 0) ? null : Math.round((100 * r) / topRise)));
-    return { group: g, raw, arc, tracks: tr, T: g.T, a: g.a, b: g.b, diam, launch: L, peak: pk, offtop: pk.map((p) => p < 0.02 * ph),
+    // missed: bounced out of the goal, or came back down to near launch height
+    const missed = raw.map((t, n) => {
+      if (t.bounced) return true;
+      const f = [...t.keys()].sort((x, y) => x - y), y0 = t.get(f[0])[1], yEnd = t.get(f[f.length - 1])[1], yTop = Math.min(...f.map((k) => t.get(k)[1]));
+      return yEnd >= y0 - 0.25 * (y0 - yTop);
+    });
+    return { group: g, raw, arc, missed, tracks: tr, T: g.T, a: g.a, b: g.b, diam, launch: L, peak: pk, offtop: pk.map((p) => p < 0.02 * ph),
              peakBelow: pk.map((p) => (p - top) / diam), spacing, start: Math.min(...L), end: Math.max(...tr.map(tmax)) };
   }
 }
@@ -763,6 +783,7 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     let t = `${ORD[n]} ${Math.round(q[0])} ms`, verdict = "", col = "#fff";
     if (q[1] != null && n > 0) { const d = Math.round(q[2]); verdict = q[3] ? "on time" : `${Math.abs(d)} ms ${d < 0 ? "early" : "late"}`; col = q[3] ? "#5fd38d" : "#ff6b6b"; }
     outlinedText(ctx, t, x + 28 * U, y, 22 * U);
+    if (v.missed[n]) verdict = (verdict ? verdict + " · " : "") + "missed", col = verdict.startsWith("missed") || !q[3] ? "#ff6b6b" : col;
     if (verdict) { ctx.font = `600 ${22 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; outlinedText(ctx, "  " + verdict, x + 28 * U + ctx.measureText(t).width, y, 22 * U, col); }
   });
 }
@@ -778,7 +799,7 @@ function loadPrefs() {
   ballColor = (p && COLORS[p.color]) ? p.color : "yellow";
   $("plan-row").innerHTML = [0, 1, 2, 3].map((j) => `<div class="pc" data-j="${j}"><div class="o"><i style="background:${PATH_COLORS[j]}">${j + 1}</i>${["1st", "2nd", "3rd", "4th"][j]}</div>
     <label for="plan${j}">planned ms</label><input id="plan${j}" type="number" inputmode="numeric" step="5" min="0" data-j="${j}" value="${plan[j] ?? ""}">
-    <div class="a"></div><div class="v"></div></div>`).join("");
+    <div class="a"></div><div class="v"></div><div class="m"></div></div>`).join("");
   $("tol").value = tol;
   const SW = { yellow: "#ffd400", green: "#2fd05a", purple: "#9b5cff", orange: "#ff8a1f", red: "#ff3b3b", blue: "#2f8bff" };
   $("swatches").innerHTML = Object.keys(COLORS).map((c) => `<button class="sw${c === ballColor ? " sel" : ""}" data-c="${c}" style="background:${SW[c]}" aria-label="${c} balls"></button>`).join("");
@@ -922,6 +943,7 @@ function showInfo(S, st, box, i) {
     const j = +c.dataset.j, q = vp[j];
     c.classList.toggle("na", !q);
     c.querySelector(".a").textContent = q ? `actual ${Math.round(q[0])}` : "no ball";
+    c.querySelector(".m").textContent = q && v.missed[j] ? "missed" : "";
 
     const vEl = c.querySelector(".v");
     if (!q || q[1] == null || c.querySelector("input").value === "") { vEl.textContent = ""; vEl.className = "v"; return; }
