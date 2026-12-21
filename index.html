@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shot Tracker</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa1b2; --accent:#f5c518; --ok:#5fd38d; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:980px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:26px; margin:0 0 4px; letter-spacing:-0.01em; }
+  h1 span { color:var(--accent); }
+  .sub { color:var(--dim); margin:0 0 20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  #drop { border:2px dashed var(--line); border-radius:12px; padding:34px 16px; text-align:center; cursor:pointer; transition:border-color .15s, background .15s; }
+  #drop:hover, #drop.over { border-color:var(--accent); background:#1d2029; }
+  #drop b { display:block; font-size:17px; margin-bottom:4px; }
+  #drop small { color:var(--dim); }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:14px; }
+  label { color:var(--dim); font-size:14px; }
+  select, button { font:inherit; color:var(--text); background:#232733; border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#16130a; border-color:var(--accent); font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  #file-name { color:var(--text); font-weight:600; }
+  .bar { height:8px; background:#232733; border-radius:99px; overflow:hidden; margin-top:10px; }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  #status { margin-top:8px; color:var(--dim); font-size:14px; min-height:21px; }
+  #status.err { color:var(--bad); }
+  #player-wrap { position:relative; width:100%; background:#000; border-radius:10px; overflow:hidden; }
+  #player-wrap video { display:block; width:100%; max-height:78vh; }
+  #overlay { position:absolute; left:0; top:0; pointer-events:none; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin:14px 0 4px; }
+  .stat { background:#1f232c; border-radius:10px; padding:10px 12px; }
+  .stat .k { color:var(--dim); font-size:12.5px; }
+  .stat .v { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums; margin-top:10px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td.balls { white-space:normal; min-width:120px; }
+  td.balls .chip { margin:2px 4px 2px 0; }
+  th { color:var(--dim); font-weight:500; }
+  .tablewrap { overflow-x:auto; }
+  td button { padding:3px 9px; font-size:12.5px; }
+  .note { color:var(--dim); font-size:13px; margin-top:10px; }
+  .plan { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; background:#1f232c; border-radius:10px; padding:10px 12px; margin-top:12px; }
+  .plan input { font:inherit; color:var(--text); background:#232733; border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
+  .plan #plan { flex:1; min-width:170px; }
+  .ok { color:var(--ok); } .off { color:var(--bad); }
+  .chip { display:inline-flex; align-items:center; gap:4px; background:#232733; border-radius:99px; padding:1px 2px 1px 8px; margin-right:4px; }
+  .chip i { width:9px; height:9px; border-radius:50%; display:inline-block; }
+  .chip button { border:0; background:transparent; color:var(--dim); padding:0 6px; font-size:15px; line-height:1.2; }
+  .chip button:hover { color:var(--bad); }
+  details { color:var(--dim); font-size:14px; }
+  details summary { cursor:pointer; color:var(--text); }
+  details li { margin:4px 0; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Shot <span>Tracker</span></h1>
+  <p class="sub">Drop in a video of the robot shooting. It finds every volley, draws each ball's flight path, and measures launch timing and spacing. The video stays on this device; nothing is uploaded.</p>
+
+  <div class="card">
+    <div id="drop" tabindex="0">
+      <b>Drop a video here, or tap to choose one</b>
+      <small>MP4 or MOV from a phone or camera · 60 fps or higher works best</small>
+    </div>
+    <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v" class="hidden">
+    <div class="row">
+      <span id="file-name"></span>
+      <span style="flex:1"></span>
+      <label for="color">Ball colour</label>
+      <select id="color">
+        <option value="yellow" selected>Yellow</option><option value="green">Green</option>
+        <option value="purple">Purple</option><option value="orange">Orange</option>
+        <option value="red">Red</option><option value="blue">Blue</option>
+      </select>
+      <button id="go" class="primary" disabled>Track shots</button>
+    </div>
+    <div class="bar"><div id="bar"></div></div>
+    <div id="status"></div>
+  </div>
+
+  <div id="results" class="hidden">
+    <div class="card">
+      <div id="player-wrap"><video id="player" controls playsinline muted></video><canvas id="overlay"></canvas></div>
+      <div class="row">
+        <label for="rate">Playback</label>
+        <select id="rate"><option value="1">1x</option><option value="0.5" selected>0.5x</option><option value="0.25">0.25x</option></select>
+        <span style="flex:1"></span>
+        <label for="exp-speed">Video speed</label>
+        <select id="exp-speed"><option value="1">Normal</option><option value="0.5">Half</option></select>
+        <button id="export">Download marked-up video</button>
+        <button id="csv">Download numbers (CSV)</button>
+      </div>
+      <div class="bar hidden" id="exp-barwrap"><div id="exp-bar"></div></div>
+      <div id="exp-status" class="note"></div>
+    </div>
+
+    <div class="card">
+      <div id="headline"></div>
+      <div class="stats" id="stats"></div>
+      <div class="plan">
+        <label for="plan">Planned launch times (ms after ball 1)</label>
+        <input id="plan" type="text" inputmode="numeric" placeholder="e.g. 0, 125, 200, 300" value="0, 125, 200, 300">
+        <label for="tol">On time if within ±</label>
+        <input id="tol" type="number" min="0" step="5" value="25" style="width:72px"><label for="tol">ms</label>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span class="note" style="margin:0">Wrong path? Press × on that ball to remove it, or Remove for a whole volley. The video, numbers and downloads update.</span>
+        <span style="flex:1"></span><span id="edit-note" class="note" style="margin:0"></span>
+        <button id="undo" class="hidden">Undo all edits</button>
+      </div>
+      <div class="tablewrap"><table id="table"></table></div>
+      <p class="note">Launch vs plan: each ball's actual launch time after ball 1, then how far it was from the plan (− = early, + = late). Green = within the on-time window, red = outside it. Peak "−2.1" means that ball's highest point was 2.1 ball-widths lower than the highest ball in the same volley. Spacing is the typical distance to the next ball while both are in the air. Distances are measured across the camera's view only (not toward or away from it).</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Tips for good results</summary>
+      <ul>
+        <li>Keep the robot and the whole flight path in the frame. A tripod or a steady hand is best; small shake is corrected automatically.</li>
+        <li>60 fps gives timing to about ±17 ms. Real 120/240 fps is even better.</li>
+        <li>People walking in front of the shot, or other balls of the same colour moving nearby, can confuse it.</li>
+        <li>Works in Chrome, Edge and Safari on a computer. iPhone videos are usually HEVC: if your computer can't decode them, set the iPhone camera to "Most Compatible" or convert the video to H.264 first.</li>
+        <li>Very long videos use a lot of memory. A few minutes is fine on most laptops.</li>
+      </ul>
+    </details>
+  </div>
+</main>
+
+<script src="lib/mp4box.all.min.js"></script>
+<script src="lib/mp4-muxer.js"></script>
+<script>
+"use strict";
+// ======================================================== settings
+const COLORS = {                       // OpenCV-style HSV (H 0-179, S/V 0-255)
+  yellow: [[18, 80, 110, 40, 255, 255]],
+  green:  [[40, 70, 60, 85, 255, 255]],
+  purple: [[125, 50, 50, 160, 255, 255]],
+  orange: [[5, 120, 120, 18, 255, 255]],
+  red:    [[0, 120, 90, 6, 255, 255], [170, 120, 90, 179, 255, 255]],
+  blue:   [[95, 120, 60, 125, 255, 255]],
+};
+const SCAN_LONG = 480, PROC_LONG = 960, OUT_LONG = 1920;
+const PATH_COLORS = ["#ff3c3c", "#28a0ff", "#50dc50", "#ff50ff", "#ffc800", "#00ffff", "#ff78b4", "#c8ff78"];
+
+const $ = (id) => document.getElementById(id);
+const tick = () => new Promise((r) => setTimeout(r, 0));
+let STATE = null;
+
+function setStatus(msg, err) { $("status").textContent = msg; $("status").className = err ? "err" : ""; }
+function setBar(f) { $("bar").style.width = (Math.max(0, Math.min(1, f)) * 100).toFixed(1) + "%"; }
+
+// ======================================================== colour test
+function makeColorTest(name) {
+  const R = COLORS[name];
+  return function (r, g, b) {
+    const v = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    const d = v - mn;
+    if (v === 0 || d === 0) return false;
+    const s = (255 * d) / v;
+    let h;
+    if (v === r) h = (60 * (g - b)) / d;
+    else if (v === g) h = 120 + (60 * (b - r)) / d;
+    else h = 240 + (60 * (r - g)) / d;
+    if (h < 0) h += 360;
+    h /= 2;
+    for (const q of R) if (h >= q[0] && h <= q[3] && s >= q[1] && s <= q[4] && v >= q[2] && v <= q[5]) return true;
+    return false;
+  };
+}
+
+// ======================================================== reading the file
+async function openVideo(file) {
+  if (!("VideoDecoder" in window)) throw new Error("This browser can't decode video frames. Please use Chrome, Edge or Safari (version 16.4 or newer).");
+  const buf = await file.arrayBuffer();
+  const mp4 = MP4Box.createFile();
+  let info = null, err = null;
+  const samples = [];
+  mp4.onError = (e) => (err = e);
+  mp4.onReady = (i) => {
+    info = i;
+    const t = i.videoTracks[0];
+    if (!t) return;
+    mp4.setExtractionOptions(t.id, null, { nbSamples: 500 });
+    mp4.onSamples = (id, user, s) => { for (const x of s) samples.push(x); };
+    mp4.start();
+  };
+  buf.fileStart = 0;
+  mp4.appendBuffer(buf);
+  mp4.flush();
+  await tick();
+  if (err || !info) throw new Error("Couldn't read this file. Use an MP4 or MOV video.");
+  const track = info.videoTracks[0];
+  if (!track) throw new Error("No video found in this file.");
+  if (samples.length < 10) throw new Error("This video is too short or couldn't be read.");
+  // codec description (avcC / hvcC / ...)
+  let description;
+  const trak = mp4.getTrackById(track.id);
+  for (const e of trak.mdia.minf.stbl.stsd.entries) {
+    const box = e.avcC || e.hvcC || e.vpcC || e.av1C;
+    if (box) {
+      const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN);
+      box.write(ds);
+      description = new Uint8Array(ds.buffer, 8);
+      break;
+    }
+  }
+  const ew = track.video.width, eh = track.video.height;
+  const config = { codec: track.codec.startsWith("vp08") ? "vp8" : track.codec, codedWidth: ew, codedHeight: eh, description };
+  const sup = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }));
+  if (!sup.supported) {
+    const hevc = /^(hvc1|hev1)/.test(track.codec);
+    throw new Error(hevc
+      ? "This browser/computer can't decode HEVC (iPhone 'High Efficiency') video. Try Safari or Chrome on a Mac, install HEVC support on Windows, set the iPhone camera to 'Most Compatible', or convert the video to H.264."
+      : "This browser can't decode this video's format (" + track.codec + "). Try converting it to H.264 MP4.");
+  }
+  // rotation from the track matrix
+  let rot = 0;
+  if (track.matrix) {
+    const a = track.matrix[0] / 65536, b = track.matrix[1] / 65536;
+    rot = ((Math.round((Math.atan2(b, a) * 180) / Math.PI / 90) * 90) % 360 + 360) % 360;
+  }
+  const W = rot % 180 ? eh : ew, H = rot % 180 ? ew : eh;
+  // decode order = samples order; presentation order by cts
+  const ts = samples.map((s) => Math.round((s.cts * 1e6) / s.timescale));
+  const order = samples.map((s, i) => i).sort((x, y) => samples[x].cts - samples[y].cts);
+  const n = order.length;
+  const presToDec = order;
+  const decToPres = new Int32Array(n);
+  order.forEach((d, p) => (decToPres[d] = p));
+  const tsToPres = new Map();
+  order.forEach((d, p) => tsToPres.set(ts[d], p));
+  const pt = order.map((d) => samples[d].cts / samples[d].timescale);
+  const dur = pt[n - 1] - pt[0];
+  const fps = dur > 0 ? (n - 1) / dur : 30;
+  const sc = (L) => { const k = L / Math.max(W, H); return [Math.round((W * k) / 2) * 2, Math.round((H * k) / 2) * 2]; };
+  const [sw, sh] = sc(SCAN_LONG), [pw, ph] = sc(PROC_LONG);
+  const outL = Math.min(OUT_LONG, Math.max(W, H) < 960 ? Math.max(W, H) * 2 : OUT_LONG);
+  const [ow, oh] = sc(outL);
+  return { file, samples, ts, n, presToDec, decToPres, tsToPres, pt, fps, config, rot, W, H, ew, eh, sw, sh, pw, ph, ow, oh };
+}
+
+// Decode presentation frames a..b (inclusive), calling onFrame(index, VideoFrame) in order.
+async function decodeRange(V, a, b, onFrame, step = 1) {
+  let dmin = Infinity, dmax = -1;
+  for (let p = a; p <= b; p++) { const d = V.presToDec[p]; if (d < dmin) dmin = d; if (d > dmax) dmax = d; }
+  while (dmin > 0 && !V.samples[dmin].is_sync) dmin--;
+  const out = [];
+  let err = null;
+  const dec = new VideoDecoder({ output: (f) => out.push(f), error: (e) => (err = e) });
+  dec.configure(V.config);
+  const drain = async () => {
+    while (out.length) {
+      const f = out.shift();
+      const p = V.tsToPres.get(f.timestamp);
+      try { if (p !== undefined && p >= a && p <= b && (p - a) % step === 0) await onFrame(p, f); }
+      finally { f.close(); }
+    }
+  };
+  for (let d = dmin; d <= dmax; d++) {
+    const s = V.samples[d];
+    dec.decode(new EncodedVideoChunk({ type: s.is_sync ? "key" : "delta", timestamp: V.ts[d], data: s.data }));
+    while (dec.decodeQueueSize > 4 || out.length > 2) {
+      await drain();
+      if (err) throw err;
+      if (dec.decodeQueueSize > 4) await tick();
+    }
+  }
+  await dec.flush();
+  await drain();
+  dec.close();
+  if (err) throw err;
+}
+
+// Draw a decoded frame upright into ctx (size w x h), shifted by (tx, ty).
+function drawFrame(ctx, f, V, w, h, tx = 0, ty = 0) {
+  ctx.save();
+  ctx.translate(tx, ty);
+  if (V.rot === 90) { ctx.translate(w, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(f, 0, 0, h, w); }
+  else if (V.rot === 180) { ctx.translate(w, h); ctx.rotate(Math.PI); ctx.drawImage(f, 0, 0, w, h); }
+  else if (V.rot === 270) { ctx.translate(0, h); ctx.rotate(-Math.PI / 2); ctx.drawImage(f, 0, 0, h, w); }
+  else ctx.drawImage(f, 0, 0, w, h);
+  ctx.restore();
+}
+
+function canvas2d(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  return [c, c.getContext("2d", { willReadFrequently: true })];
+}
+
+// ======================================================== pass 1: scan
+function grayHalf(rgba, w, h) {           // average 2x2 -> gray at half size
+  const W = w >> 1, H = h >> 1, g = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let s = 0;
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const i = ((2 * y + dy) * w + 2 * x + dx) * 4;
+      s += rgba[i] * 0.299 + rgba[i + 1] * 0.587 + rgba[i + 2] * 0.114;
+    }
+    g[y * W + x] = s / 4;
+  }
+  return g;
+}
+function gray(rgba, w, h) {
+  const g = new Float32Array(w * h);
+  for (let i = 0, j = 0; j < w * h; i += 4, j++) g[j] = rgba[i] * 0.299 + rgba[i + 1] * 0.587 + rgba[i + 2] * 0.114;
+  return g;
+}
+// best (dx,dy) with cur(x+dx, y+dy) ~ prev(x, y)
+function bestShift(prev, cur, w, h, R, cx, cy, step) {
+  let best = [cx, cy], bv = Infinity;
+  const m = R + 2 + Math.max(Math.abs(cx), Math.abs(cy));
+  for (let dy = cy - R; dy <= cy + R; dy++) for (let dx = cx - R; dx <= cx + R; dx++) {
+    let s = 0, n = 0;
+    for (let y = m; y < h - m; y += step) {
+      const r0 = y * w, r1 = (y + dy) * w + dx;
+      for (let x = m; x < w - m; x += step) { s += Math.abs(cur[r1 + x] - prev[r0 + x]); n++; }
+    }
+    s /= n;
+    if (s < bv) { bv = s; best = [dx, dy]; }
+  }
+  return best;
+}
+
+async function scan(V, colorTest, progress) {
+  const [c, ctx] = canvas2d(V.sw, V.sh);
+  const n = V.n, w = V.sw, h = V.sh;
+  const G = new Float32Array(2 * n);       // global offset: frame i -> frame 0 (scan px)
+  const counts = new Float32Array(n);
+  let prevRGBA = null, prevG = null, prevH = null;
+  let gx = 0, gy = 0;
+  await decodeRange(V, 0, n - 1, async (p, f) => {
+    drawFrame(ctx, f, V, w, h);
+    const rgba = ctx.getImageData(0, 0, w, h).data;
+    const gH = grayHalf(rgba, w, h);
+    let dx = 0, dy = 0;
+    if (prevH) {
+      const [hx, hy] = bestShift(prevH, gH, w >> 1, h >> 1, 6, 0, 0, 3);
+      const gF = gray(rgba, w, h);
+      [dx, dy] = bestShift(prevG, gF, w, h, 1, 2 * hx, 2 * hy, 3);
+      prevG = gF;
+      // moving-colour count
+      let cnt = 0;
+      for (let y = 0; y < h; y++) {
+        const py = y - dy;
+        if (py < 0 || py >= h) continue;
+        for (let x = 0; x < w; x++) {
+          const px = x - dx;
+          if (px < 0 || px >= w) continue;
+          const i = (y * w + x) * 4, j = (py * w + px) * 4;
+          const d = Math.max(Math.abs(rgba[i] - prevRGBA[j]), Math.abs(rgba[i + 1] - prevRGBA[j + 1]), Math.abs(rgba[i + 2] - prevRGBA[j + 2]));
+          if (d > 30 && colorTest(rgba[i], rgba[i + 1], rgba[i + 2])) cnt++;
+        }
+      }
+      counts[p] = cnt;
+    } else {
+      prevG = gray(rgba, w, h);
+    }
+    gx -= dx; gy -= dy;
+    G[2 * p] = gx; G[2 * p + 1] = gy;
+    prevRGBA = rgba; prevH = gH;
+    if (p % 20 === 0) { progress(p / n); await tick(); }
+  });
+  return { G, counts };
+}
+
+function findEvents(counts, fps, sw, sh) {
+  const thr = Math.max(4, sw * sh * 0.00003);
+  const hot = [];
+  counts.forEach((c, i) => { if (c > thr) hot.push(i); });
+  if (!hot.length) return [];
+  const ev = [];
+  let s = hot[0], p = hot[0];
+  const gap = Math.round(0.5 * fps);
+  for (const x of hot.slice(1)) { if (x - p > gap) { ev.push([s, p]); s = x; } p = x; }
+  ev.push([s, p]);
+  const n = counts.length, out = [];
+  for (const [s0, e0] of ev) {
+    let mx = 0;
+    for (let i = s0; i <= e0; i++) mx = Math.max(mx, counts[i]);
+    if (mx < thr * 6) continue;
+    const a = Math.max(0, s0 - Math.round(0.5 * fps)), b = Math.min(n - 1, e0 + Math.round(0.4 * fps));
+    if (out.length && a <= out[out.length - 1][1]) out[out.length - 1][1] = b;
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+// ======================================================== pass 2: find balls
+async function detectEvent(V, ev, G, colorTest, progress) {
+  const [a, b] = ev;
+  const w = V.pw, h = V.ph, k = V.pw / V.sw;
+  const T = (i) => [(G[2 * i] - G[2 * a]) * k, (G[2 * i + 1] - G[2 * a + 1]) * k];   // frame i -> event reference (proc px)
+  const [c, ctx] = canvas2d(w, h);
+  // background = median of spread-out frames
+  const len = b - a + 1;
+  let step = Math.max(1, Math.round(V.fps * 0.12));
+  if (len / step < 7) step = Math.max(1, Math.floor(len / 7));
+  const samples = [];
+  await decodeRange(V, a, b, async (p, f) => {
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
+    const [tx, ty] = T(p);
+    drawFrame(ctx, f, V, w, h, tx, ty);
+    samples.push(new Uint8ClampedArray(ctx.getImageData(0, 0, w, h).data));
+  }, step);
+  while (samples.length > 31) samples.splice(1, 1).length && samples.splice(samples.length - 2, 1);
+  progress(0.3);
+  await tick();
+  const m = samples.length, bg = new Uint8ClampedArray(w * h * 4), buf = new Uint8Array(m);
+  for (let i = 0; i < w * h * 4; i++) {
+    if ((i & 3) === 3) { bg[i] = 255; continue; }
+    for (let j = 0; j < m; j++) {               // insertion sort
+      const v = samples[j][i];
+      let q = j - 1;
+      while (q >= 0 && buf[q] > v) { buf[q + 1] = buf[q]; q--; }
+      buf[q + 1] = v;
+    }
+    bg[i] = buf[m >> 1];
+  }
+  samples.length = 0;
+  progress(0.45);
+  await tick();
+  // detect
+  const minArea = Math.max(12, w * h * 0.00006);
+  const D = {};
+  const mask = new Uint8Array(w * h), er = new Uint8Array(w * h), op = new Uint8Array(w * h);
+  const stack = new Int32Array(w * h);
+  await decodeRange(V, a, b, async (p, f) => {
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
+    const [tx, ty] = T(p);
+    drawFrame(ctx, f, V, w, h, tx, ty);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    for (let j = 0, i = 0; j < w * h; j++, i += 4) {
+      const d = Math.max(Math.abs(px[i] - bg[i]), Math.abs(px[i + 1] - bg[i + 1]), Math.abs(px[i + 2] - bg[i + 2]));
+      mask[j] = d > 30 && colorTest(px[i], px[i + 1], px[i + 2]) ? 1 : 0;
+    }
+    // opening with a 2x2 square
+    er.fill(0); op.fill(0);
+    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+      const j = y * w + x;
+      er[j] = mask[j] & mask[j + 1] & mask[j + w] & mask[j + w + 1];
+    }
+    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+      const j = y * w + x;
+      if (er[j]) { op[j] = op[j + 1] = op[j + w] = op[j + w + 1] = 1; }
+    }
+    // connected components (8-neighbour)
+    const blobs = [];
+    for (let j0 = 0; j0 < w * h; j0++) {
+      if (!op[j0]) continue;
+      let sp = 0, area = 0, sx = 0, sy = 0;
+      stack[sp++] = j0; op[j0] = 0;
+      while (sp) {
+        const j = stack[--sp], x = j % w, y = (j - x) / w;
+        area++; sx += x; sy += y;
+        for (let yy = y - 1; yy <= y + 1; yy++) {
+          if (yy < 0 || yy >= h) continue;
+          for (let xx = x - 1; xx <= x + 1; xx++) {
+            if (xx < 0 || xx >= w) continue;
+            const q = yy * w + xx;
+            if (op[q]) { op[q] = 0; stack[sp++] = q; }
+          }
+        }
+      }
+      if (area >= minArea) blobs.push([sx / area, sy / area, area]);
+    }
+    D[p] = blobs;
+    if ((p - a) % 10 === 0) { progress(0.45 + 0.55 * (p - a) / len); await tick(); }
+  });
+  return { D, T };
+}
+
+// ======================================================== tracking (same rules as the Python script)
+const hyp = (x, y) => Math.sqrt(x * x + y * y);
+const median = (arr) => { const s = [...arr].sort((x, y) => x - y); const n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : NaN; };
+const percentile = (arr, q) => { const s = [...arr].sort((x, y) => x - y); const pos = (s.length - 1) * q / 100, lo = Math.floor(pos), hi = Math.ceil(pos); return s[lo] + (s[hi] - s[lo]) * (pos - lo); };
+const frs = (t) => [...t.keys()].sort((x, y) => x - y);
+const tmin = (t) => Math.min(...t.keys());
+const tmax = (t) => Math.max(...t.keys());
+
+function trackEvent(D, a, b, fps, pw, ph) {
+  const areas = [];
+  for (let i = a; i <= b; i++) for (const d of D[i] || []) areas.push(d[2]);
+  if (!areas.length) return [];
+  const guess = percentile(areas, 80);          // first guess at one ball's size on screen
+  let T = trackWith(D, a, b, fps, pw, ph, guess);
+  if (T.length) {                               // refine it from the balls actually found
+    const x = T.flatMap((t) => [...t.values()].map((q) => q[2]));
+    const m = median(x), est = median(x.filter((v) => v < 1.5 * m));
+    if (Math.abs(est - guess) > 0.2 * guess) T = trackWith(D, a, b, fps, pw, ph, est);
+  }
+  return T;
+}
+
+function trackWith(D, a, b, fps, pw, ph, ballArea) {
+  const R = Math.max(12, 1800 / fps);
+  let tracks = [];
+  for (let f = a; f <= b; f++) {
+    const ds = (D[f] || []).filter((d) => d[2] >= ballArea * 0.25);
+    const cap = ds.map((d) => (d[2] > ballArea * 1.7 ? 2 : 1));
+    const act = tracks.filter((t) => t.last >= f - 3);
+    const preds = act.map((t) => {
+      const fr = t.fr, L = fr.length;
+      const p = t.get(fr[L - 1]);
+      let vx = 0, vy = 0;
+      if (L > 1) { const q = t.get(fr[L - 2]); vx = (p[0] - q[0]) / (fr[L - 1] - fr[L - 2]); vy = (p[1] - q[1]) / (fr[L - 1] - fr[L - 2]); }
+      let state = L === 1 ? 1 : 0;
+      if (L > 2) { const q = t.get(fr[Math.max(0, L - 4)]); if (hyp(p[0] - q[0], p[1] - q[1]) < 0.004 * pw) state = 2; }
+      const dt = f - fr[L - 1];
+      return [p[0] + vx * dt, p[1] + vy * dt, state];
+    });
+    const pairs = [];
+    preds.forEach(([x, y, st], ti) => ds.forEach((d, j) => {
+      const dist = hyp(d[0] - x, d[1] - y);
+      if (dist <= R * [1.0, 2.2, 0.35][st]) pairs.push([[0, 1, 2][st], dist, ti, j]);
+    }));
+    pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    const tu = new Set(), used = ds.map(() => 0);
+    for (const [, , ti, j] of pairs) {
+      if (tu.has(ti) || used[j] >= cap[j]) continue;
+      tu.add(ti); used[j]++;
+      const t = act[ti]; t.set(f, ds[j]); t.fr.push(f); t.last = f;
+    }
+    ds.forEach((d, j) => {
+      if (used[j] === 0 && d[2] >= ballArea * 0.35) { const t = new Map([[f, d]]); t.fr = [f]; t.last = f; tracks.push(t); }
+    });
+  }
+  tracks = stitch(tracks.filter((t) => t.size >= 3), R, fps);
+  const minLen = Math.max(8, 0.15 * fps);
+  const out = [];
+  for (const t of tracks) {
+    let fr = frs(t);
+    const ys = fr.map((f) => t.get(f)[1]);
+    let k = ys.indexOf(Math.min(...ys));
+    while (k > 0 && ys[k - 1] > ys[k] - 0.02 * ph) k--;     // small wiggles (two balls overlapping) allowed
+    while (k + 1 < fr.length && ys[k] - ys[k + 1] < 0.004 * ph * (fr[k + 1] - fr[k])) k++;
+    fr = fr.slice(k);
+    if (fr.length < minLen) continue;
+    let P = fr.map((f) => t.get(f));
+    const dirx = Math.sign(P[P.length - 1][0] - P[0][0]) || 1;
+    const g = Math.max(2, Math.round(fps / 20));
+    for (let q = 0; q < fr.length - g; q++) {
+      if ((P[q + g][0] - P[q][0]) * dirx < -0.012 * pw) { fr = fr.slice(0, q + 1); P = P.slice(0, q + 1); break; }
+    }
+    if (fr.length < minLen) continue;
+    const yMin = Math.min(...P.map((q) => q[1]));
+    const k0 = P.findIndex((q) => q[1] === yMin);
+    const rise = P[0][1] - yMin, side = Math.abs(P[P.length - 1][0] - P[0][0]);
+    if (rise < 0.12 * ph || side < 0.06 * pw) continue;
+    if (k0 === 0 || P[0][1] - P[Math.min(P.length - 1, 3)][1] <= 0) continue;
+    out.push(new Map(fr.map((f) => [f, t.get(f)])));
+  }
+  return dedupe(out.sort((x, y) => tmin(x) - tmin(y)));
+}
+
+function stitch(tracks, R, fps) {
+  tracks = tracks.sort((x, y) => tmin(x) - tmin(y));
+  const maxGap = Math.max(3, Math.floor(fps / 15));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const x of tracks) {
+      const fx = frs(x), ex = fx[fx.length - 1];
+      if (fx.length < 2) continue;
+      const p1 = x.get(ex), p0 = x.get(fx[fx.length - 2]), span = ex - fx[fx.length - 2];
+      const vx = (p1[0] - p0[0]) / span, vy = (p1[1] - p0[1]) / span;
+      let best = null;
+      for (const y of tracks) {
+        if (y === x) continue;
+        const sy = tmin(y), dt = sy - ex;
+        if (dt < 1 || dt > maxGap) continue;
+        const q = y.get(sy), d = hyp(q[0] - (p1[0] + vx * dt), q[1] - (p1[1] + vy * dt));
+        if (d < 1.5 * R && (!best || d < best[0])) best = [d, y];
+      }
+      if (best) {
+        for (const [f, v] of best[1]) x.set(f, v);
+        tracks.splice(tracks.indexOf(best[1]), 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return tracks;
+}
+
+function dedupe(tracks) {
+  if (!tracks.length) return tracks;
+  const all = [];
+  for (const t of tracks) for (const q of t.values()) all.push(q[2]);
+  const single = median(all);
+  const keep = [];
+  for (const t of [...tracks].sort((x, y) => y.size - x.size)) {
+    let dup = false;
+    for (const k of keep) {
+      const c = [...t.keys()].filter((f) => k.has(f));
+      const same = c.filter((f) => t.get(f) === k.get(f) && t.get(f)[2] < 1.4 * single);
+      if (c.length >= 0.6 * t.size && same.length >= 0.5 * c.length) { dup = true; break; }
+    }
+    if (!dup) keep.push(t);
+  }
+  return keep.sort((x, y) => tmin(x) - tmin(y));
+}
+
+function launchFilter(all, pw, ph) {
+  if (all.length < 3) return () => true;
+  const sx = median(all.map((t) => t.get(tmin(t))[0])), sy = median(all.map((t) => t.get(tmin(t))[1]));
+  const lim = 0.1 * hyp(pw, ph);
+  return (t) => { const p = t.get(tmin(t)); return hyp(p[0] - sx, p[1] - sy) <= lim; };
+}
+
+function smooth(t) {
+  const fr = frs(t), P = fr.map((f) => t.get(f)), out = new Map();
+  fr.forEach((f, i) => {
+    if (i === 0 || i === fr.length - 1) out.set(f, [P[i][0], P[i][1]]);
+    else out.set(f, [(P[i - 1][0] + P[i][0] + P[i + 1][0]) / 3, (P[i - 1][1] + P[i][1] + P[i + 1][1]) / 3]);
+  });
+  return out;
+}
+
+function buildVolleys(perEvent, fps, pw, ph) {
+  const ok = launchFilter(perEvent.flatMap((e) => e.tracks), pw, ph);
+  const groups = [];
+  for (const e of perEvent) {
+    let cur = [];
+    for (const t of e.tracks.filter(ok)) {
+      if (cur.length && tmin(t) - tmin(cur[cur.length - 1]) > fps) { groups.push({ raw: cur, T: e.T, a: e.a, b: e.b }); cur = []; }
+      cur.push(t);
+    }
+    if (cur.length) groups.push({ raw: cur, T: e.T, a: e.a, b: e.b });
+  }
+  return groups;
+}
+
+// Work out a volley's paths and numbers from the ball paths that are kept.
+function derive(g, raw, ph) {
+  {
+    const areas = raw.flatMap((t) => [...t.values()].map((q) => q[2]));
+    const med = median(areas);
+    const diam = median(areas.filter((x) => x < med * 1.5).map((x) => 2 * Math.sqrt(x / Math.PI)));
+    const tr = raw.map(smooth);
+    const L = tr.map(tmin);
+    const pk = tr.map((t) => Math.min(...[...t.values()].map((q) => q[1])));
+    const top = Math.min(...pk);
+    const spacing = [];
+    for (let i = 0; i + 1 < tr.length; i++) {
+      const x = tr[i], y = tr[i + 1];
+      const c = [...x.keys()].filter((f) => y.has(f));
+      spacing.push(c.length ? median(c.map((f) => hyp(x.get(f)[0] - y.get(f)[0], x.get(f)[1] - y.get(f)[1]))) / diam : null);
+    }
+    return { group: g, raw, tracks: tr, T: g.T, a: g.a, b: g.b, diam, launch: L, peak: pk, offtop: pk.map((p) => p < 0.02 * ph),
+             peakBelow: pk.map((p) => (p - top) / diam), spacing, start: Math.min(...L), end: Math.max(...tr.map(tmax)) };
+  }
+}
+
+function recompute(S) {
+  S.vols = S.groups
+    .filter((g) => !S.cutVolleys.has(g))
+    .map((g) => [g, g.raw.filter((t) => !S.cutBalls.has(t))])
+    .filter(([, raw]) => raw.length)
+    .map(([g, raw]) => derive(g, raw, S.V.ph));
+}
+
+// ======================================================== drawing the marks
+function outlinedText(ctx, s, x, y, size, color = "#fff") {
+  ctx.font = `600 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.lineJoin = "round";
+  ctx.lineWidth = Math.max(3, size / 4);
+  ctx.strokeStyle = "rgba(0,0,0,0.9)";
+  ctx.strokeText(s, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(s, x, y);
+}
+
+function activeVolley(S, i) {
+  const fps = S.V.fps, hold = Math.round(fps);
+  let act = -1;
+  S.vols.forEach((v, k) => { if (i >= v.start - Math.round(0.1 * fps) && i <= v.end + hold) act = k; });
+  return act;
+}
+
+// Draw marks for frame i onto ctx sized (w, h), which shows the whole upright video frame.
+function drawMarks(ctx, S, i, w, h) {
+  const k = activeVolley(S, i);
+  if (k < 0) return;
+  const V = S.V, v = S.vols[k], s = w / V.pw, fps = V.fps;
+  const U = Math.max(w, h) / 1920 * (w >= h ? 1 : 1.35);
+  const [tx, ty] = v.T(Math.min(Math.max(i, v.a), V.n - 1));
+  const P = (q) => [(q[0] - tx) * s, (q[1] - ty) * s];
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  v.tracks.forEach((t, n) => {
+    const fr = frs(t).filter((f) => f <= i);
+    if (fr.length < 2) return;
+    ctx.beginPath();
+    fr.forEach((f, j) => { const [x, y] = P(t.get(f)); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.strokeStyle = PATH_COLORS[n % 8]; ctx.lineWidth = Math.max(2, 4.5 * U); ctx.stroke();
+  });
+  const cur = v.tracks.map((t, n) => (t.has(i) ? [n, P(t.get(i))] : null)).filter(Boolean);
+  for (let j = 0; j + 1 < cur.length; j++) {
+    const [n1, p1] = cur[j], [n2, p2] = cur[j + 1];
+    ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(1.5, 2.5 * U); ctx.stroke();
+    const q1 = v.tracks[n1].get(i), q2 = v.tracks[n2].get(i);
+    outlinedText(ctx, (hyp(q1[0] - q2[0], q1[1] - q2[1]) / v.diam).toFixed(1), (p1[0] + p2[0]) / 2 + 12 * U, (p1[1] + p2[1]) / 2 + 8 * U, 26 * U);
+  }
+  const r = Math.max(8, v.diam * s * 0.8);
+  for (const [n, p] of cur) {
+    ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI);
+    ctx.strokeStyle = PATH_COLORS[n % 8]; ctx.lineWidth = Math.max(2, 3.5 * U); ctx.stroke();
+  }
+  // header
+  const hh = (S.plan ? 158 : 128) * U;
+  ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(0, 0, w, hh);
+  const gaps = v.launch.slice(1).map((x, j) => Math.round(((x - v.launch[j]) / fps) * 1000) + " ms").join(", ");
+  outlinedText(ctx, `Volley ${k + 1}` + (gaps ? `   ·   launch gaps: ${gaps}` : ""), 20 * U, 44 * U, 30 * U);
+  const nb = v.tracks.length, colw = (w - 40 * U) / Math.max(4, nb);
+  for (let n = 0; n < nb; n++) {
+    const x = 20 * U + n * colw;
+    ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fillRect(x, 66 * U, 26 * U, 26 * U);
+    const pb = v.peakBelow[n];
+    const lab = `Ball ${n + 1} ` + (v.offtop[n] ? "off-screen" : pb < 0.05 ? "top" : "−" + pb.toFixed(1));
+    outlinedText(ctx, lab, x + 34 * U, 88 * U, 23 * U);
+  }
+  const legend = "white numbers = gap to next ball (ball-widths)   ·   −x = peak lower than highest ball";
+  if (S.plan) {
+    const vp = vsPlan(S, v), bad = vp.filter((q) => q[3] === false).length;
+    const line = "launch ms   planned " + S.plan.slice(0, v.launch.length).join(" / ") + "   actual " + vp.map((q) => Math.round(q[0])).join(" / ");
+    outlinedText(ctx, line, 20 * U, 119 * U, 21 * U);
+    ctx.font = `600 ${21 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    outlinedText(ctx, bad ? `  ${bad} off plan` : "  ON PLAN", 20 * U + ctx.measureText(line).width, 119 * U, 21 * U, bad ? "#ff6b6b" : "#5fd38d");
+    outlinedText(ctx, legend, 20 * U, 146 * U, 15 * U, "#ddd");
+  } else {
+    outlinedText(ctx, legend, 20 * U, 117 * U, 17 * U, "#ddd");
+  }
+}
+
+// ======================================================== results UI
+function fmt(x, d = 1) { return x == null || isNaN(x) ? "–" : x.toFixed(d); }
+
+function showResults(S) {
+  $("results").classList.remove("hidden");
+  setupPlayer(S);
+  renderTable(S);
+}
+
+function readPlan(S) {
+  const nums = $("plan").value.split(/[^0-9.\-]+/).filter((x) => x !== "").map(Number).filter((x) => !isNaN(x));
+  S.plan = nums.length ? (nums[0] === 0 ? nums : [0, ...nums]) : null;
+  S.tol = Math.max(0, +$("tol").value || 0);
+  try { localStorage.setItem("shot-plan", $("plan").value); localStorage.setItem("shot-tol", $("tol").value); } catch (e) {}
+}
+// For each ball: [actual ms after ball 1, planned ms or null, difference or null, on time?]
+function vsPlan(S, v) {
+  const fps = S.V.fps;
+  return v.launch.map((x, j) => {
+    const act = ((x - v.launch[0]) / fps) * 1000;
+    const plan = S.plan && j < S.plan.length ? S.plan[j] : null;
+    const diff = plan == null ? null : act - plan;
+    return [act, plan, diff, diff == null ? null : Math.abs(diff) <= S.tol + 0.5];
+  });
+}
+
+function renderTable(S) {
+  readPlan(S);
+  const { V, vols } = S;
+  const fps = V.fps;
+  const total = vols.reduce((s, v) => s + v.tracks.length, 0);
+  $("headline").innerHTML = `<b>${vols.length} volley${vols.length === 1 ? "" : "s"}, ${total} ball${total === 1 ? "" : "s"}</b> <span class="note">· ${V.W}×${V.H}, ${fps.toFixed(0)} fps, ${(V.n / fps).toFixed(1)} s · timing ±${Math.round(1000 / fps)} ms</span>`;
+  const stats = [];
+  if (vols.length) {
+    const nb = Math.max(...vols.map((v) => v.launch.length));
+    const cum = [];
+    for (let k = 1; k < nb; k++) {
+      const xs = vols.filter((v) => v.launch.length > k).map((v) => ((v.launch[k] - v.launch[0]) / fps) * 1000);
+      if (xs.length) cum.push(`${Math.round(median(xs))}`);
+    }
+    stats.push(["Typical launch times after ball 1", cum.length ? "0 / " + cum.join(" / ") + " ms" : "–"]);
+    if (S.plan) {
+      const res = vols.map((v) => vsPlan(S, v));
+      const full = res.filter((r) => r.every((q) => q[3] !== false) && r.length >= Math.min(S.plan.length, 2)).length;
+      stats.push(["Volleys fully on plan", `${full} of ${vols.length}`]);
+      const per = [];
+      for (let j = 1; j < S.plan.length; j++) {
+        const d = res.filter((r) => r.length > j).map((r) => r[j][2]);
+        if (!d.length) continue;
+        const m = median(d), ok = res.filter((r) => r.length > j && r[j][3]).length;
+        per.push(`#${j + 1}: ${Math.abs(m) <= S.tol ? "on time" : Math.round(Math.abs(m)) + " ms " + (m < 0 ? "early" : "late")} (${ok}/${d.length})`);
+      }
+      if (per.length) stats.push(["Typical vs plan (on-time count)", per.join("<br>")]);
+    }
+    const spread = vols.filter((v) => v.launch.length > 1).map((v) => Math.max(...v.peakBelow));
+    if (spread.length) stats.push(["Peak-height spread in a volley", `${fmt(median(spread))} ball-widths (${fmt(Math.min(...spread))}–${fmt(Math.max(...spread))})`]);
+    const tops = {};
+    vols.filter((v) => v.launch.length > 1).forEach((v) => { const t = v.peak.indexOf(Math.min(...v.peak)) + 1; tops[t] = (tops[t] || 0) + 1; });
+    stats.push(["Highest ball", Object.entries(tops).map(([b, c]) => `#${b} ×${c}`).join(", ") || "–"]);
+  }
+  $("stats").innerHTML = stats.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+  let rows = `<tr><th>Volley</th><th>Time</th><th>Balls</th><th>Launch gaps (ms)</th><th>Launch vs plan (ms)</th><th>Peaks vs highest</th><th>Spacing (ball-widths)</th><th></th></tr>`;
+  vols.forEach((v, k) => {
+    const gaps = v.launch.slice(1).map((x, j) => Math.round(((x - v.launch[j]) / fps) * 1000)).join(", ") || "–";
+    const pk = v.peakBelow.map((p, j) => (v.offtop[j] ? "off" : p < 0.05 ? "top" : "−" + p.toFixed(1))).join(", ");
+    const sp = v.spacing.map((x) => fmt(x)).join(", ") || "–";
+    const vp = S.plan ? vsPlan(S, v).map((q, j) => j === 0 ? "" : q[1] == null ? `<span>${Math.round(q[0])}</span>` :
+      `<span class="${q[3] ? "ok" : "off"}" title="planned ${q[1]} ms, actual ${Math.round(q[0])} ms">${Math.round(q[0])} ${q[2] >= 0 ? "+" : "−"}${Math.round(Math.abs(q[2]))}</span>`).filter(Boolean).join(", ") || "–" : "–";
+    const chips = v.raw.map((t, j) => `<span class="chip"><i style="background:${PATH_COLORS[j % 8]}"></i>${j + 1}<button title="Remove this ball's path" data-cut-ball="${k}:${j}">×</button></span>`).join("");
+    rows += `<tr><td>${k + 1}</td><td>${(v.start / fps).toFixed(1)} s</td><td class="balls">${chips}</td><td>${gaps}</td><td>${vp}</td><td>${pk}</td><td>${sp}</td><td><button data-go="${k}">Watch</button> <button data-cut-vol="${k}" title="Remove this whole volley">Remove</button></td></tr>`;
+  });
+  if (!vols.length) rows += `<tr><td colspan="8">No shots found. Check the ball colour setting, and that the robot and the flight path are in view.</td></tr>`;
+  $("table").innerHTML = rows;
+  const edited = S.cutBalls.size + S.cutVolleys.size;
+  $("undo").classList.toggle("hidden", !edited);
+  $("edit-note").textContent = edited ? `${S.cutBalls.size ? S.cutBalls.size + " ball path" + (S.cutBalls.size > 1 ? "s" : "") : ""}${S.cutBalls.size && S.cutVolleys.size ? " and " : ""}${S.cutVolleys.size ? S.cutVolleys.size + " volley" + (S.cutVolleys.size > 1 ? "s" : "") : ""} removed.` : "";
+  const changed = () => { recompute(S); renderTable(S); S.paint && S.paint(); };
+  $("table").querySelectorAll("button[data-cut-ball]").forEach((btn) => btn.onclick = () => {
+    const [k, j] = btn.dataset.cutBall.split(":").map(Number);
+    S.cutBalls.add(vols[k].raw[j]); changed();
+  });
+  $("table").querySelectorAll("button[data-cut-vol]").forEach((btn) => btn.onclick = () => {
+    S.cutVolleys.add(vols[+btn.dataset.cutVol].group); changed();
+  });
+  $("undo").onclick = () => { S.cutBalls.clear(); S.cutVolleys.clear(); changed(); };
+  $("table").querySelectorAll("button[data-go]").forEach((btn) => btn.onclick = () => {
+    const v = vols[+btn.dataset.go];
+    const p = $("player");
+    p.currentTime = Math.max(0, V.pt[Math.max(0, v.start - Math.round(fps * 0.3))] - V.pt[0]);
+    p.play();
+    $("player-wrap").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+}
+
+function setupPlayer(S) {
+  const V = S.V, p = $("player"), cv = $("overlay"), ctx = cv.getContext("2d");
+  if (S.url) URL.revokeObjectURL(S.url);
+  S.url = URL.createObjectURL(V.file);
+  p.src = S.url;
+  p.playbackRate = +$("rate").value;
+  $("rate").onchange = () => (p.playbackRate = +$("rate").value);
+  p.onloadedmetadata = () => (p.playbackRate = +$("rate").value);
+  let lastIdx = -1;
+  const t0 = V.pt[0];
+  const idxAt = (t) => {             // nearest frame to media time t
+    let lo = 0, hi = V.n - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (V.pt[m] - t0 < t) lo = m + 1; else hi = m; }
+    if (lo > 0 && Math.abs(V.pt[lo - 1] - t0 - t) < Math.abs(V.pt[lo] - t0 - t)) lo--;
+    return lo;
+  };
+  const paint = (t) => {
+    const r = p.getBoundingClientRect(), wrap = $("player-wrap").getBoundingClientRect();
+    const vw = p.videoWidth || V.W, vh = p.videoHeight || V.H;
+    const sc = Math.min(r.width / vw, r.height / vh), dw = vw * sc, dh = vh * sc;
+    const dpr = window.devicePixelRatio || 1;
+    const left = r.left - wrap.left + (r.width - dw) / 2, top = r.top - wrap.top + (r.height - dh) / 2;
+    if (cv.width !== Math.round(dw * dpr) || cv.height !== Math.round(dh * dpr)) { cv.width = Math.round(dw * dpr); cv.height = Math.round(dh * dpr); }
+    cv.style.width = dw + "px"; cv.style.height = dh + "px"; cv.style.left = left + "px"; cv.style.top = top + "px";
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    drawMarks(ctx, S, idxAt(t), cv.width, cv.height);
+  };
+  S.paint = () => paint(p.currentTime);
+  if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+    const cb = (now, md) => { paint(md.mediaTime); p.requestVideoFrameCallback(cb); };
+    p.requestVideoFrameCallback(cb);
+    p.onseeked = () => paint(p.currentTime);
+  } else {
+    const loop = () => { paint(p.currentTime); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  }
+  window.onresize = () => paint(p.currentTime);
+}
+
+function csvText(S) {
+  const { V, vols } = S, fps = V.fps;
+  readPlan(S);
+  const rows = [["volley", "volley_start_s", "ball", "launch_ms_after_ball1", "planned_ms", "difference_ms", "on_time", "gap_ms_from_previous_ball", "peak_below_highest_ball_widths", "peak_off_screen", "median_gap_to_next_ball_widths"]];
+  vols.forEach((v, k) => { const vp = vsPlan(S, v); v.launch.forEach((x, j) => rows.push([
+    k + 1, (v.launch[0] / fps).toFixed(2), j + 1, Math.round(((x - v.launch[0]) / fps) * 1000),
+    vp[j][1] ?? "", vp[j][2] == null ? "" : Math.round(vp[j][2]), vp[j][3] == null ? "" : (vp[j][3] ? "yes" : "no"),
+    j ? Math.round(((x - v.launch[j - 1]) / fps) * 1000) : "", v.peakBelow[j].toFixed(1), v.offtop[j] ? "yes" : "",
+    j < v.spacing.length && v.spacing[j] != null ? v.spacing[j].toFixed(1) : ""])); });
+  return rows.map((r) => r.join(",")).join("\n") + "\n";
+}
+
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+const baseName = (S) => S.V.file.name.replace(/\.[^.]+$/, "");
+
+// ======================================================== export marked-up MP4
+async function exportVideo(S) {
+  const V = S.V, speed = +$("exp-speed").value;
+  if (!("VideoEncoder" in window)) throw new Error("This browser can't make video files. Use Chrome or Edge, or screen-record the player.");
+  let outFps = V.fps * speed;
+  const step = Math.max(1, Math.ceil(outFps / 60 - 1e-6));
+  outFps /= step;
+  const w = V.ow, h = V.oh;
+  let codec = null;
+  for (const c of ["avc1.640028", "avc1.640033", "avc1.4d0028", "avc1.42002a"]) {
+    const s = await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: 10e6, framerate: outFps }).catch(() => ({}));
+    if (s.supported) { codec = c; break; }
+  }
+  if (!codec) throw new Error("This browser can't encode H.264 video at this size.");
+  const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: w, height: h, frameRate: Math.max(1, Math.round(outFps)) }, fastStart: "in-memory", firstTimestampBehavior: "offset" });
+  let err = null;
+  const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: (e) => (err = e) });
+  enc.configure({ codec, width: w, height: h, bitrate: Math.round(Math.min(12e6, (w * h * outFps) / 12)), framerate: outFps });
+  const [c, ctx] = canvas2d(w, h);
+  let k = 0;
+  const kf = Math.round(outFps * 2);
+  $("exp-barwrap").classList.remove("hidden");
+  await decodeRange(V, 0, V.n - 1, async (p, f) => {
+    drawFrame(ctx, f, V, w, h);
+    drawMarks(ctx, S, p, w, h);
+    if (speed !== 1) outlinedText(ctx, `${speed}x speed`, w - 200 * (Math.max(w, h) / 1920), h - 26 * (Math.max(w, h) / 1920), 26 * (Math.max(w, h) / 1920));
+    const vf = new VideoFrame(c, { timestamp: Math.round((k * 1e6) / outFps), duration: Math.round(1e6 / outFps) });
+    enc.encode(vf, { keyFrame: k % kf === 0 });
+    vf.close();
+    k++;
+    while (enc.encodeQueueSize > 4) { if (err) throw err; await tick(); }
+    if (p % 15 === 0) { $("exp-bar").style.width = ((p / V.n) * 100).toFixed(1) + "%"; $("exp-status").textContent = `Making video… ${Math.round((p / V.n) * 100)}%`; await tick(); }
+  }, step);
+  await enc.flush();
+  if (err) throw err;
+  enc.close();
+  muxer.finalize();
+  $("exp-bar").style.width = "100%";
+  download(new Blob([muxer.target.buffer], { type: "video/mp4" }), `${baseName(S)}_tracked${speed !== 1 ? "_half_speed" : ""}.mp4`);
+  $("exp-status").textContent = "Done. The marked-up video has been downloaded (no sound).";
+}
+
+// ======================================================== main flow
+let chosen = null;
+function choose(file) {
+  if (!file) return;
+  chosen = file;
+  $("file-name").textContent = file.name + `  (${(file.size / 1e6).toFixed(0)} MB)`;
+  $("go").disabled = false;
+  setStatus("Ready. Press Track shots.");
+}
+$("drop").onclick = () => $("file").click();
+$("drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") $("file").click(); };
+$("file").onchange = (e) => choose(e.target.files[0]);
+["dragenter", "dragover"].forEach((t) => $("drop").addEventListener(t, (e) => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => $("drop").addEventListener(t, (e) => { e.preventDefault(); $("drop").classList.remove("over"); }));
+$("drop").addEventListener("drop", (e) => choose(e.dataTransfer.files[0]));
+
+$("go").onclick = async () => {
+  if (!chosen) return;
+  $("go").disabled = true;
+  $("results").classList.add("hidden");
+  $("exp-status").textContent = "";
+  $("exp-barwrap").classList.add("hidden");
+  try {
+    const t0 = performance.now();
+    setBar(0); setStatus("Reading the video…");
+    const V = await openVideo(chosen);
+    const colorTest = makeColorTest($("color").value);
+    setStatus(`Step 1 of 2: looking for shots (${V.n} frames)…`);
+    const { G, counts } = await scan(V, colorTest, (f) => setBar(f * 0.4));
+    const events = findEvents(counts, V.fps, V.sw, V.sh);
+    const perEvent = [];
+    for (let e = 0; e < events.length; e++) {
+      setStatus(`Step 2 of 2: tracking balls in stretch ${e + 1} of ${events.length}…`);
+      const { D, T } = await detectEvent(V, events[e], G, colorTest, (f) => setBar(0.4 + (0.6 * (e + f)) / events.length));
+      perEvent.push({ a: events[e][0], b: events[e][1], T, tracks: trackEvent(D, events[e][0], events[e][1], V.fps, V.pw, V.ph) });
+    }
+    const groups = buildVolleys(perEvent, V.fps, V.pw, V.ph);
+    STATE = { V, groups, cutBalls: new Set(), cutVolleys: new Set() };
+    recompute(STATE);
+    setBar(1);
+    setStatus(`Done in ${((performance.now() - t0) / 1000).toFixed(0)} s. Press play to see the paths.`);
+    showResults(STATE);
+  } catch (e) {
+    console.error(e);
+    setStatus(e.message || String(e), true);
+  } finally {
+    $("go").disabled = false;
+  }
+};
+try { const p = localStorage.getItem("shot-plan"), t = localStorage.getItem("shot-tol"); if (p != null) $("plan").value = p; if (t != null) $("tol").value = t; } catch (e) {}
+["input", "change"].forEach((ev) => { $("plan").addEventListener(ev, () => STATE && (renderTable(STATE), STATE.paint && STATE.paint())); $("tol").addEventListener(ev, () => STATE && (renderTable(STATE), STATE.paint && STATE.paint())); });
+$("csv").onclick = () => STATE && download(new Blob([csvText(STATE)], { type: "text/csv" }), `${baseName(STATE)}_shots.csv`);
+$("export").onclick = async () => {
+  if (!STATE) return;
+  $("export").disabled = true;
+  try { await exportVideo(STATE); }
+  catch (e) { console.error(e); $("exp-status").textContent = e.message || String(e); }
+  finally { $("export").disabled = false; }
+};
+</script>
+</body>
+</html>
