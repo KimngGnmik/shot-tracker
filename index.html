@@ -760,7 +760,7 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     ctx.beginPath(); ctx.arc(x + 11 * U, y - 8 * U, 11 * U, 0, 2 * Math.PI); ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fill();
     ctx.font = `800 ${13 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; ctx.fillStyle = "#000"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(String(n + 1), x + 11 * U, y - 7.5 * U); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
-    let t = `${ORD[n]} ${Math.round(q[0])} ms` + (v.arc[n] != null ? ` · arc ${v.arc[n]}%` : ""), verdict = "", col = "#fff";
+    let t = `${ORD[n]} ${Math.round(q[0])} ms`, verdict = "", col = "#fff";
     if (q[1] != null && n > 0) { const d = Math.round(q[2]); verdict = q[3] ? "on time" : `${Math.abs(d)} ms ${d < 0 ? "early" : "late"}`; col = q[3] ? "#5fd38d" : "#ff6b6b"; }
     outlinedText(ctx, t, x + 28 * U, y, 22 * U);
     if (verdict) { ctx.font = `600 ${22 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; outlinedText(ctx, "  " + verdict, x + 28 * U + ctx.measureText(t).width, y, 22 * U, col); }
@@ -778,7 +778,7 @@ function loadPrefs() {
   ballColor = (p && COLORS[p.color]) ? p.color : "yellow";
   $("plan-row").innerHTML = [0, 1, 2, 3].map((j) => `<div class="pc" data-j="${j}"><div class="o"><i style="background:${PATH_COLORS[j]}">${j + 1}</i>${["1st", "2nd", "3rd", "4th"][j]}</div>
     <label for="plan${j}">planned ms</label><input id="plan${j}" type="number" inputmode="numeric" step="5" min="0" data-j="${j}" value="${plan[j] ?? ""}">
-    <div class="a"></div><div class="v"></div><div class="h"></div></div>`).join("");
+    <div class="a"></div><div class="v"></div></div>`).join("");
   $("tol").value = tol;
   const SW = { yellow: "#ffd400", green: "#2fd05a", purple: "#9b5cff", orange: "#ff8a1f", red: "#ff3b3b", blue: "#2f8bff" };
   $("swatches").innerHTML = Object.keys(COLORS).map((c) => `<button class="sw${c === ballColor ? " sel" : ""}" data-c="${c}" style="background:${SW[c]}" aria-label="${c} balls"></button>`).join("");
@@ -922,9 +922,7 @@ function showInfo(S, st, box, i) {
     const j = +c.dataset.j, q = vp[j];
     c.classList.toggle("na", !q);
     c.querySelector(".a").textContent = q ? `actual ${Math.round(q[0])}` : "no ball";
-    const arc = q ? v.arc[j] : null, hEl = c.querySelector(".h");
-    hEl.textContent = q ? (arc == null ? "arc off-screen" : `arc ${arc}%`) : "";
-    hEl.className = "h" + (arc != null && arc < 90 ? " low" : "");
+
     const vEl = c.querySelector(".v");
     if (!q || q[1] == null || c.querySelector("input").value === "") { vEl.textContent = ""; vEl.className = "v"; return; }
     const d = Math.round(q[2]);
