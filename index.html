@@ -46,6 +46,12 @@
   #info .p b { font-weight:650; margin-left:4px; white-space:nowrap; }
   #info .p b.ok { color:#45e08a; } #info .p b.off { color:#ff6363; }
   #panel { position:absolute; z-index:3; left:0; right:0; display:flex; justify-content:center; padding:0 10px; }
+  #panel .in { position:relative; }
+  #gaprow { position:relative; height:26px; margin-bottom:6px; }
+  .seg { position:absolute; top:4px; height:16px; border-left:2px solid #fff; border-right:2px solid #fff; display:flex; align-items:center; justify-content:center; }
+  .seg::before { content:""; position:absolute; left:0; right:0; top:50%; height:2px; margin-top:-1px; background:rgba(255,255,255,.8); }
+  .seg span { position:relative; background:#000; padding:0 6px; font-size:13px; font-weight:650; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #panel.over .seg span { background:#111; }
   #panel.over > div { background:rgba(0,0,0,.6); border-radius:14px; padding:8px 8px 6px; }
   #plan-row { display:grid; grid-template-columns:repeat(4, minmax(0, 84px)); gap:8px; font-variant-numeric:tabular-nums; }
   .pc { display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; }
@@ -115,7 +121,7 @@
   <div id="info" class="hidden"></div>
   <div id="bars"></div>
   <div id="dots" class="hidden"></div>
-  <div id="panel"><div id="plan-row"></div></div>
+  <div id="panel"><div class="in"><div id="gaprow"></div><div id="plan-row"></div></div></div>
   <button class="icon" id="close" aria-label="New video"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <nav id="rail">
     <button class="icon" id="b-edit" aria-label="Remove a path"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button>
@@ -712,7 +718,7 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     ctx.shadowBlur = 0;
   });
   const cur = v.tracks.map((t, n) => (t.has(i) ? [n, P(t.get(i))] : null)).filter(Boolean);
-  if (o.numbers !== false) {
+  if (o.gapsOnVideo) {
     for (let j = 0; j + 1 < cur.length; j++) {
       const [n1, p1] = cur[j], [n2, p2] = cur[j + 1];
       ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
@@ -735,6 +741,30 @@ function drawMarks(ctx, S, i, w, h, o = {}) {
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
   if (o.header === false) return;
+  // ruler strip along the bottom of the saved video: distance between neighbouring balls right now
+  {
+    const sh = 62 * U, y0 = h - sh, nb = v.tracks.length, cw = w / Math.max(4, nb);
+    ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(0, y0, w, sh);
+    const cy = y0 + sh / 2;
+    for (let n = 0; n + 1 < nb; n++) {
+      const xa = (n + 0.5) * cw, xb = (n + 1.5) * cw, p = v.tracks[n].get(i), q = v.tracks[n + 1].get(i);
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5 * U;
+      ctx.beginPath(); ctx.moveTo(xa + 16 * U, cy); ctx.lineTo(xb - 16 * U, cy);
+      ctx.moveTo(xa + 16 * U, cy - 10 * U); ctx.lineTo(xa + 16 * U, cy + 10 * U); ctx.moveTo(xb - 16 * U, cy - 10 * U); ctx.lineTo(xb - 16 * U, cy + 10 * U); ctx.stroke();
+      const t = p && q ? (hyp(p[0] - q[0], p[1] - q[1]) / v.diam).toFixed(1) + " balls" : "–";
+      ctx.font = `650 ${22 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      const tw = ctx.measureText(t).width;
+      ctx.fillStyle = "#000"; ctx.fillRect((xa + xb) / 2 - tw / 2 - 8 * U, cy - 14 * U, tw + 16 * U, 28 * U);
+      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, (xa + xb) / 2, cy + 1 * U);
+      ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+    }
+    for (let n = 0; n < nb; n++) {
+      const x = (n + 0.5) * cw;
+      ctx.beginPath(); ctx.arc(x, cy, 13 * U, 0, 2 * Math.PI); ctx.fillStyle = PATH_COLORS[n % 8]; ctx.fill();
+      ctx.font = `800 ${15 * U}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; ctx.fillStyle = "#000"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(String(n + 1), x, cy + 0.5 * U); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+    }
+  }
   // header for the saved video: attempt number, then each ball's launch vs plan
   const L = (o.left || 0), T0 = (o.top || 0);
   const vp = vsPlan(S, v);
@@ -872,7 +902,7 @@ function paint(t) {
     U: 0.5 * box.dpr,                     // fixed on-screen size: about 13 px numbers
   });
   o_thin = false;
-  showInfo(S, st, box);
+  showInfo(S, st, box, i);
   // story progress
   const bars = $("bars").children;
   for (let j = 0; j < bars.length; j++) {
@@ -890,7 +920,7 @@ function paint(t) {
 }
 
 // Volley details as sharp page text: above the video when there is room, else a slim bar over its top.
-function showInfo(S, st, box) {
+function showInfo(S, st, box, i) {
   const el = $("info"), panel = $("panel");
   const v = st && st.k >= 0 ? S.vols[st.k] : null;
   if (!v) { el.classList.add("hidden"); panel.classList.add("hidden"); return; }
@@ -915,6 +945,18 @@ function showInfo(S, st, box) {
     const d = Math.round(q[2]);
     vEl.textContent = q[3] ? "on time" : `${Math.abs(d)} ms ${d < 0 ? "early" : "late"}`;
     vEl.className = "v " + (q[3] ? "ok" : "off");
+  });
+  // ruler between the balls: distance in ball-widths right now
+  const gr = $("gaprow"), cols = [...panel.querySelectorAll(".pc")];
+  const nseg = Math.min(v.tracks.length, 4) - 1;
+  if (gr.children.length !== nseg) gr.innerHTML = Array.from({ length: Math.max(0, nseg) }, () => '<div class="seg"><span></span></div>').join("");
+  const base = gr.getBoundingClientRect().left;
+  [...gr.children].forEach((seg, j) => {
+    const a = cols[j].getBoundingClientRect(), b = cols[j + 1].getBoundingClientRect();
+    const x0 = a.left + a.width / 2 - base, x1 = b.left + b.width / 2 - base;
+    seg.style.left = x0 + "px"; seg.style.width = (x1 - x0) + "px";
+    const p = v.tracks[j].get(i), q = v.tracks[j + 1].get(i);
+    seg.firstChild.textContent = p && q ? (hyp(p[0] - q[0], p[1] - q[1]) / v.diam).toFixed(1) + " balls" : "–";
   });
   const PH = panel.offsetHeight, below = window.innerHeight - (box.top + box.h);
   const fits = below >= PH + 16;
